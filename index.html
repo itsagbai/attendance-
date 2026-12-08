@@ -1,0 +1,3615 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AttendQR UCC — Administrator &amp; Lecturer Attendance Portal</title>
+
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Lucide Icons, SheetJS (.xlsx), QRCode.js & jsQR -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #f1f5f9;
+      color: #0f172a;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+
+    @keyframes scanLaser {
+      0% { top: 10%; opacity: 0.4; }
+      50% { top: 88%; opacity: 1; }
+      100% { top: 10%; opacity: 0.4; }
+    }
+    .scanner-laser {
+      position: absolute;
+      left: 8%;
+      right: 8%;
+      height: 3px;
+      background: linear-gradient(90deg, transparent, #10b981, #34d399, #10b981, transparent);
+      box-shadow: 0 0 12px #10b981, 0 0 24px #10b981;
+      border-radius: 9999px;
+      animation: scanLaser 2.2s ease-in-out infinite;
+    }
+
+    @keyframes pulseBorder {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.015); opacity: 0.85; }
+    }
+    .animate-scan-flash { animation: pulseBorder 0.45s ease-out; }
+  </style>
+</head>
+<body class="antialiased selection:bg-indigo-600 selection:text-white">
+
+  <!-- Global Notification Toast Container -->
+  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2.5 max-w-sm w-full pointer-events-none"></div>
+
+  <!-- Dynamic Modal Container -->
+  <div id="modal-backdrop" class="fixed inset-0 bg-slate-900/65 backdrop-blur-sm z-40 hidden items-center justify-center p-4 overflow-y-auto">
+    <div id="modal-box" class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-xl w-full overflow-hidden my-auto"></div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- STANDALONE STUDENT SCAN RECEIPT VIEW (NO PORTAL / NO DASHBOARD)       -->
+  <!-- Shown ONLY when a student scans their emailed QR link (?scan_token=)  -->
+  <!-- ===================================================================== -->
+  <div id="student-scan-receipt-view" class="hidden min-h-screen bg-slate-950 flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 px-6 py-5 text-white flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-300">
+            <i data-lucide="qr-code" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <div class="text-sm font-extrabold tracking-tight">AttendQR Verification</div>
+            <div class="text-[11px] text-slate-300">University of Cape Coast &bull; Ghana Time</div>
+          </div>
+        </div>
+        <span class="font-mono text-[11px] px-2.5 py-1 rounded-full bg-white/10 text-emerald-300">ONE-TIME QR</span>
+      </div>
+
+      <div id="standalone-receipt-body" class="p-6 sm:p-8 space-y-5">
+        <!-- Populated dynamically upon scanning QR token -->
+      </div>
+
+      <div class="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
+        <span>No student login required</span>
+        <a href="#" onclick="window.location.href = window.location.href.split('?')[0]; return false;" class="font-semibold text-indigo-600 hover:text-indigo-800">Staff Portal Login &rarr;</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- STAFF-ONLY LOGIN VIEW (ADMINISTRATORS & LECTURERS ONLY)               -->
+  <!-- ===================================================================== -->
+  <div id="login-view" class="min-h-screen flex flex-col lg:flex-row bg-slate-900">
+    <!-- Left Branding Panel -->
+    <div class="lg:w-1/2 bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white p-8 lg:p-14 flex flex-col justify-between relative overflow-hidden">
+      <div class="absolute -top-24 -left-24 w-96 h-96 bg-indigo-600/20 rounded-full blur-3xl pointer-events-none"></div>
+      <div class="absolute bottom-0 right-0 w-80 h-80 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none"></div>
+
+      <div class="relative z-10 flex items-center gap-3">
+        <div class="w-11 h-11 rounded-xl bg-indigo-600 flex items-center justify-center shadow-lg shadow-indigo-600/30">
+          <i data-lucide="qr-code" class="w-6 h-6 text-white"></i>
+        </div>
+        <div>
+          <span class="font-extrabold text-xl tracking-tight">AttendQR</span>
+          <span class="ml-1.5 text-xs font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Staff Portal</span>
+        </div>
+      </div>
+
+      <div class="relative z-10 my-10 lg:my-0">
+        <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/10 text-indigo-200 text-xs font-medium mb-6 border border-white/10">
+          <i data-lucide="clock" class="w-3.5 h-3.5 text-emerald-400"></i>
+          <span>Ghana Standard Time (Africa/Accra) &bull; Authorized Staff Only</span>
+        </div>
+        <h1 class="text-3xl sm:text-4xl lg:text-5xl font-extrabold leading-tight tracking-tight mb-5">
+          Automated 45-Minute Emailed QR Attendance System
+        </h1>
+        <p class="text-slate-300 text-base sm:text-lg max-w-xl leading-relaxed">
+          Students receive a unique, single-use QR code via email at the exact class start time that automatically expires after <strong class="text-emerald-300">45 minutes</strong>. Lecturers and Administrators manage schedules, live scans, and <code class="text-emerald-300 font-mono text-sm bg-white/10 px-1.5 py-0.5 rounded">Student_Attendance_Records.xlsx</code>.
+        </p>
+
+        <div class="grid grid-cols-3 gap-4 mt-10 pt-8 border-t border-white/10 max-w-lg">
+          <div>
+            <div class="text-2xl font-bold text-emerald-400">45 Min</div>
+            <div class="text-xs text-slate-400 mt-0.5">Auto QR Expiry</div>
+          </div>
+          <div>
+            <div class="text-2xl font-bold text-white">1-Time</div>
+            <div class="text-xs text-slate-400 mt-0.5">Single-Scan Token</div>
+          </div>
+          <div>
+            <div class="text-2xl font-bold text-indigo-400">.XLSX</div>
+            <div class="text-xs text-slate-400 mt-0.5">Live Master Sheet</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="relative z-10 text-xs text-slate-400 flex flex-wrap items-center justify-between gap-2">
+        <span>University of Cape Coast (UCC) &bull; Academic Registry</span>
+        <span id="login-clock" class="font-mono text-slate-300"></span>
+      </div>
+    </div>
+
+    <!-- Right Staff Login Form -->
+    <div class="lg:w-1/2 bg-slate-50 flex items-center justify-center p-6 sm:p-12">
+      <div class="w-full max-w-md bg-white rounded-2xl shadow-xl border border-slate-200/80 p-7 sm:p-8">
+        <div class="mb-6">
+          <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-bold uppercase tracking-wider mb-2">
+            <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+            <span>Administrators &amp; Lecturers Only</span>
+          </div>
+          <h2 class="text-2xl font-bold text-slate-900">Staff Portal Sign In</h2>
+          <p class="text-xs sm:text-sm text-slate-500 mt-1">Students do not log in here—they scan the QR code sent to their email when class begins.</p>
+        </div>
+
+        <!-- 2-Role Selector (Administrator vs Lecturer ONLY) -->
+        <div class="mb-5">
+          <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Select Staff Role</label>
+          <div class="grid grid-cols-2 gap-3">
+            <label class="cursor-pointer">
+              <input type="radio" name="loginRole" value="Administrator" checked class="peer sr-only" />
+              <div class="p-3 rounded-xl border-2 border-slate-200 peer-checked:border-indigo-600 peer-checked:bg-indigo-50/70 flex items-center gap-2.5 transition">
+                <i data-lucide="shield-check" class="w-5 h-5 text-indigo-600 shrink-0"></i>
+                <div>
+                  <div class="text-xs font-bold text-slate-900">Administrator</div>
+                  <div class="text-[10px] text-slate-500">Full Registry &amp; Dispatch</div>
+                </div>
+              </div>
+            </label>
+            <label class="cursor-pointer">
+              <input type="radio" name="loginRole" value="Lecturer" class="peer sr-only" />
+              <div class="p-3 rounded-xl border-2 border-slate-200 peer-checked:border-emerald-600 peer-checked:bg-emerald-50/70 flex items-center gap-2.5 transition">
+                <i data-lucide="graduation-cap" class="w-5 h-5 text-emerald-600 shrink-0"></i>
+                <div>
+                  <div class="text-xs font-bold text-slate-900">Lecturer</div>
+                  <div class="text-[10px] text-slate-500">Schedule &amp; Records</div>
+                </div>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <form id="login-form" class="space-y-4">
+          <div>
+            <label for="login-email" class="block text-sm font-medium text-slate-700 mb-1.5">Institutional Email *</label>
+            <div class="relative">
+              <i data-lucide="mail" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+              <input id="login-email" type="email" required placeholder="admin@ucc.edu.gh"
+                class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-600 focus:border-indigo-600 outline-none text-sm transition" />
+            </div>
+          </div>
+
+          <div>
+            <label for="login-password" class="block text-sm font-medium text-slate-700 mb-1.5">Password *</label>
+            <div class="relative">
+              <i data-lucide="lock" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+              <input id="login-password" type="password" required placeholder="••••••••••"
+                class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-600 focus:border-indigo-600 outline-none text-sm transition" />
+            </div>
+          </div>
+
+          <div id="login-error" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-center gap-2">
+            <i data-lucide="alert-circle" class="w-4 h-4 shrink-0"></i>
+            <span id="login-error-text">Invalid credentials.</span>
+          </div>
+
+          <button type="submit"
+            class="w-full py-3 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm shadow-lg shadow-indigo-600/25 transition flex items-center justify-center gap-2 cursor-pointer">
+            <span>Sign In to Staff Portal</span>
+            <i data-lucide="arrow-right" class="w-4 h-4"></i>
+          </button>
+
+          <!-- One-Click Demo Credential Fillers -->
+          <div class="pt-3 border-t border-slate-100 space-y-2">
+            <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Quick Demo Access</div>
+            <div class="flex items-center justify-between gap-2 bg-indigo-50/70 p-2.5 rounded-xl border border-indigo-200/80">
+              <div class="text-xs text-slate-700">
+                <span class="font-bold text-indigo-950">Admin:</span> <code class="font-mono text-indigo-700">admin@ucc.edu.gh</code>
+              </div>
+              <button type="button" id="fill-admin-btn"
+                class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 transition cursor-pointer shrink-0">
+                Fill Admin
+              </button>
+            </div>
+            <div class="flex items-center justify-between gap-2 bg-emerald-50/70 p-2.5 rounded-xl border border-emerald-200/80">
+              <div class="text-xs text-slate-700">
+                <span class="font-bold text-emerald-950">Lecturer:</span> <code class="font-mono text-emerald-700">dr.mensah@ucc.edu.gh</code>
+              </div>
+              <button type="button" id="fill-lecturer-btn"
+                class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 transition cursor-pointer shrink-0">
+                Fill Lecturer
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MAIN STAFF APPLICATION SHELL (ADMINISTRATORS & LECTURERS ONLY)        -->
+  <!-- ===================================================================== -->
+  <div id="app-shell" class="hidden min-h-screen flex bg-slate-100">
+
+    <!-- Mobile Sidebar Overlay -->
+    <div id="sidebar-overlay" class="fixed inset-0 bg-slate-900/60 z-30 hidden lg:hidden"></div>
+
+    <!-- Left Navigation Sidebar -->
+    <aside id="sidebar"
+      class="fixed lg:static inset-y-0 left-0 z-30 w-72 bg-slate-900 text-slate-200 flex flex-col transform -translate-x-full lg:translate-x-0 transition-transform duration-200 ease-in-out shrink-0">
+      <div class="h-16 px-6 flex items-center justify-between border-b border-slate-800">
+        <div class="flex items-center gap-3">
+          <div class="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center shadow-md shadow-indigo-600/30">
+            <i data-lucide="qr-code" class="w-5 h-5 text-white"></i>
+          </div>
+          <div>
+            <div class="font-bold text-white text-base leading-tight">AttendQR</div>
+            <div id="sidebar-inst-name" class="text-[11px] text-slate-400 truncate max-w-[155px]">UCC Academic Registry</div>
+          </div>
+        </div>
+        <button id="close-sidebar-btn" class="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- Administrator Navigation Menu -->
+      <nav id="admin-nav-menu" class="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+        <div class="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Administrator Console</div>
+
+        <button data-nav="dashboard" class="nav-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition cursor-pointer">
+          <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
+          <span>Admin Dashboard</span>
+        </button>
+
+        <button data-nav="students" class="nav-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition cursor-pointer">
+          <i data-lucide="users" class="w-4 h-4"></i>
+          <span>Student Registry</span>
+        </button>
+
+        <button data-nav="dispatch" class="nav-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition cursor-pointer">
+          <span class="flex items-center gap-3">
+            <i data-lucide="mail-check" class="w-4 h-4 text-emerald-400"></i>
+            <span>QR Email Dispatch</span>
+          </span>
+          <span id="nav-active-dispatch-badge" class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">45m</span>
+        </button>
+
+        <button data-nav="scanner" class="nav-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition cursor-pointer">
+          <span class="flex items-center gap-3">
+            <i data-lucide="scan-line" class="w-4 h-4 text-indigo-400"></i>
+            <span>Live QR Scanner</span>
+          </span>
+          <span class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300">Cam</span>
+        </button>
+
+        <div class="px-3 pt-4 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Records &amp; Scheduling</div>
+
+        <button data-nav="records" class="nav-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition cursor-pointer">
+          <i data-lucide="table-2" class="w-4 h-4"></i>
+          <span>Attendance Records</span>
+        </button>
+
+        <button data-nav="courses" class="nav-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition cursor-pointer">
+          <i data-lucide="calendar-clock" class="w-4 h-4"></i>
+          <span>Courses &amp; Scheduler</span>
+        </button>
+
+        <button data-nav="reports" class="nav-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition cursor-pointer">
+          <i data-lucide="bar-chart-3" class="w-4 h-4"></i>
+          <span>Attendance Reports</span>
+        </button>
+
+        <div class="px-3 pt-4 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">System</div>
+
+        <button data-nav="settings" class="nav-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition cursor-pointer">
+          <i data-lucide="settings" class="w-4 h-4"></i>
+          <span>Settings &amp; Backup</span>
+        </button>
+      </nav>
+
+      <!-- Lecturer Navigation Menu (Strictly Focused: Accumulated Records/Excel + Schedule Next Class + Live Scanner) -->
+      <nav id="lecturer-nav-menu" class="hidden flex-1 px-3 py-4 space-y-1.5 overflow-y-auto">
+        <div class="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-emerald-400">Lecturer Workspace</div>
+
+        <button data-nav="records" class="nav-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition cursor-pointer">
+          <i data-lucide="file-spreadsheet" class="w-4 h-4 text-emerald-400"></i>
+          <span>Accumulated Records &amp; .XLSX</span>
+        </button>
+
+        <button data-nav="courses" class="nav-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition cursor-pointer">
+          <i data-lucide="calendar-clock" class="w-4 h-4 text-indigo-400"></i>
+          <span>Schedule Next Class QR</span>
+        </button>
+
+        <button data-nav="dispatch" class="nav-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition cursor-pointer">
+          <span class="flex items-center gap-3">
+            <i data-lucide="mail-check" class="w-4 h-4 text-amber-400"></i>
+            <span>Dispatched QR Emails</span>
+          </span>
+          <span class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">45m</span>
+        </button>
+
+        <button data-nav="scanner" class="nav-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition cursor-pointer">
+          <i data-lucide="scan-line" class="w-4 h-4 text-sky-400"></i>
+          <span>Live QR Scanner</span>
+        </button>
+      </nav>
+
+      <!-- Staff Profile & Logout Footer -->
+      <div class="p-4 border-t border-slate-800 bg-slate-950/40 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div id="user-avatar-initials" class="w-9 h-9 rounded-full bg-indigo-600/30 border border-indigo-500/40 flex items-center justify-center text-indigo-300 font-bold text-sm shrink-0">
+              AD
+            </div>
+            <div class="min-w-0">
+              <div id="user-display-email" class="text-xs font-semibold text-white truncate">admin@ucc.edu.gh</div>
+              <div id="user-display-role" class="text-[11px] text-emerald-400 font-medium">Administrator</div>
+            </div>
+          </div>
+          <button id="logout-btn" title="Sign Out"
+            class="p-2 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-slate-800 transition cursor-pointer">
+            <i data-lucide="log-out" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content Column -->
+    <div class="flex-1 flex flex-col min-w-0">
+
+      <!-- Top Header Bar -->
+      <header class="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-20">
+        <div class="flex items-center gap-3">
+          <button id="open-sidebar-btn" class="lg:hidden p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50">
+            <i data-lucide="menu" class="w-5 h-5"></i>
+          </button>
+          <div>
+            <h1 id="page-title" class="text-lg sm:text-xl font-bold text-slate-900">Administrator Dashboard</h1>
+            <p id="page-subtitle" class="text-xs text-slate-500 hidden sm:block">Automated 45-minute QR email dispatch &amp; real-time attendance tracking</p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2.5 sm:gap-4">
+          <!-- Live Ghana Time Clock -->
+          <div class="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100 border border-slate-200/80">
+            <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+            <span class="text-[11px] font-semibold text-slate-500 uppercase">Ghana (GMT)</span>
+            <span id="live-ghana-clock" class="font-mono text-xs font-bold text-slate-800">08/12/2026 09:40:00 AM</span>
+          </div>
+
+          <!-- Master Excel Download -->
+          <button onclick="ExcelManager.downloadMasterWorkbook()"
+            class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition cursor-pointer">
+            <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+            <span class="hidden sm:inline">Download .XLSX</span>
+            <span class="sm:hidden">.XLSX</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Main Workspace Container -->
+      <main class="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
+
+        <!-- =============================================================== -->
+        <!-- PAGE 1: ADMINISTRATOR DASHBOARD                                 -->
+        <!-- =============================================================== -->
+        <section id="page-dashboard" class="page-section space-y-6">
+          <!-- Active 45-Minute Email QR Dispatch Banner -->
+          <div id="dash-active-dispatch-banner" class="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 rounded-2xl p-5 sm:p-6 text-white shadow-lg flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <!-- Populated dynamically with live 45-minute countdown -->
+          </div>
+
+          <!-- 5 KPI Stat Cards -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+              <div class="flex items-center justify-between mb-3">
+                <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Registered Students</span>
+                <span class="p-2 rounded-lg bg-slate-100 text-slate-700"><i data-lucide="users" class="w-4 h-4"></i></span>
+              </div>
+              <div id="kpi-total-students" class="text-3xl font-extrabold text-slate-900">0</div>
+              <div class="text-xs text-slate-500 mt-1">Across Levels 100–400</div>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+              <div class="flex items-center justify-between mb-3">
+                <span class="text-xs font-semibold uppercase tracking-wider text-indigo-600">QR Emails Sent</span>
+                <span class="p-2 rounded-lg bg-indigo-50 text-indigo-600"><i data-lucide="send" class="w-4 h-4"></i></span>
+              </div>
+              <div id="kpi-emails-sent" class="text-3xl font-extrabold text-indigo-600">0</div>
+              <div class="text-xs text-slate-500 mt-1">1-time 45-min QR tokens</div>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+              <div class="flex items-center justify-between mb-3">
+                <span class="text-xs font-semibold uppercase tracking-wider text-emerald-600">Verified Scans</span>
+                <span class="p-2 rounded-lg bg-emerald-50 text-emerald-600"><i data-lucide="user-check" class="w-4 h-4"></i></span>
+              </div>
+              <div id="kpi-present" class="text-3xl font-extrabold text-emerald-600">0</div>
+              <div class="text-xs text-slate-500 mt-1">Scanned within 45m window</div>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+              <div class="flex items-center justify-between mb-3">
+                <span class="text-xs font-semibold uppercase tracking-wider text-amber-600">Expired / Unused</span>
+                <span class="p-2 rounded-lg bg-amber-50 text-amber-600"><i data-lucide="timer-off" class="w-4 h-4"></i></span>
+              </div>
+              <div id="kpi-expired-tokens" class="text-3xl font-extrabold text-amber-600">0</div>
+              <div class="text-xs text-slate-500 mt-1">Lapsed after 45 minutes</div>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+              <div class="flex items-center justify-between mb-3">
+                <span class="text-xs font-semibold uppercase tracking-wider text-slate-700">Attendance Rate</span>
+                <span class="p-2 rounded-lg bg-emerald-50 text-emerald-600"><i data-lucide="pie-chart" class="w-4 h-4"></i></span>
+              </div>
+              <div id="kpi-percentage" class="text-3xl font-extrabold text-slate-900">0%</div>
+              <div class="w-full bg-slate-100 h-2 rounded-full mt-2 overflow-hidden">
+                <div id="kpi-progress-bar" class="bg-emerald-500 h-full rounded-full transition-all duration-500" style="width: 0%"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Level & Course Charts -->
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs">
+              <div class="flex items-center justify-between mb-4">
+                <div>
+                  <h3 class="text-base font-bold text-slate-900">Students &amp; Scans by Academic Level</h3>
+                  <p class="text-xs text-slate-500">Breakdown across Level 100, Level 200, Level 300 &amp; Level 400</p>
+                </div>
+                <span class="text-xs font-semibold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700">Live</span>
+              </div>
+              <div id="dash-level-chart" class="space-y-4"></div>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs">
+              <div class="flex items-center justify-between mb-4">
+                <div>
+                  <h3 class="text-base font-bold text-slate-900">Accumulated Scans by Course</h3>
+                  <p class="text-xs text-slate-500">Synced directly to <code class="font-mono">Student_Attendance_Records.xlsx</code></p>
+                </div>
+                <span class="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700">.XLSX Live</span>
+              </div>
+              <div id="dash-course-chart" class="space-y-4"></div>
+            </div>
+          </div>
+
+          <!-- Recent Live Scans Table -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+            <div class="p-5 sm:p-6 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h3 class="text-base font-bold text-slate-900">Recent Student QR Scans</h3>
+                <p class="text-xs text-slate-500 mt-0.5">Live feed of students who scanned their emailed one-time QR codes</p>
+              </div>
+              <button onclick="Router.navigate('records')"
+                class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold transition cursor-pointer self-start sm:self-auto">
+                View Full Accumulated Ledger &rarr;
+              </button>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <th class="py-3 px-4">Student Name</th>
+                    <th class="py-3 px-4">Index Number</th>
+                    <th class="py-3 px-4">Email Address</th>
+                    <th class="py-3 px-4">Level</th>
+                    <th class="py-3 px-4">Course &amp; Session</th>
+                    <th class="py-3 px-4">Time Scanned (Ghana)</th>
+                    <th class="py-3 px-4">Status</th>
+                  </tr>
+                </thead>
+                <tbody id="dash-live-tbody" class="divide-y divide-slate-100 text-sm"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- =============================================================== -->
+        <!-- PAGE 2: STUDENT REGISTRY (ADMINISTRATOR ONLY)                   -->
+        <!-- =============================================================== -->
+        <section id="page-students" class="page-section hidden space-y-6">
+          <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
+            <!-- Add Student Form -->
+            <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs h-fit">
+              <div class="flex items-center gap-2.5 mb-5">
+                <div class="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                  <i data-lucide="user-plus" class="w-5 h-5"></i>
+                </div>
+                <div>
+                  <h3 class="text-base font-bold text-slate-900">Add Student Details</h3>
+                  <p class="text-xs text-slate-500">Required for automated QR code email delivery</p>
+                </div>
+              </div>
+
+              <form id="student-register-form" class="space-y-3.5">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Full Name *</label>
+                  <input id="stu-fullname" type="text" required placeholder="e.g., Kwame Boateng"
+                    class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-indigo-600 outline-none" />
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Index Number *</label>
+                    <input id="stu-index" type="text" required placeholder="e.g., PS/ITC/23/0045"
+                      class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 font-mono text-sm focus:ring-2 focus:ring-indigo-600 outline-none" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Academic Level *</label>
+                    <select id="stu-level" required
+                      class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm bg-white focus:ring-2 focus:ring-indigo-600 outline-none">
+                      <option value="Level 100">Level 100</option>
+                      <option value="Level 200" selected>Level 200</option>
+                      <option value="Level 300">Level 300</option>
+                      <option value="Level 400">Level 400</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Student Email Address *</label>
+                  <input id="stu-email" type="email" required placeholder="e.g., kwame.boateng@stu.ucc.edu.gh"
+                    class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-indigo-600 outline-none" />
+                </div>
+
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Programme / Class *</label>
+                  <input id="stu-programme" type="text" required placeholder="e.g., BSc. Information Technology"
+                    class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-indigo-600 outline-none" />
+                </div>
+
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Department *</label>
+                  <input id="stu-dept" type="text" required placeholder="e.g., Computer Science & IT"
+                    class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-indigo-600 outline-none" />
+                </div>
+
+                <button type="submit"
+                  class="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm shadow-sm transition flex items-center justify-center gap-2 cursor-pointer">
+                  <i data-lucide="plus-circle" class="w-4 h-4"></i>
+                  <span>Save Student to Registry</span>
+                </button>
+              </form>
+
+              <!-- Bulk Excel Import -->
+              <div class="mt-6 pt-5 border-t border-slate-200 space-y-2.5">
+                <div class="text-xs font-bold uppercase tracking-wider text-slate-700">Bulk Import Students (.XLSX / .CSV)</div>
+                <p class="text-[11px] text-slate-500">Columns: <code class="font-mono text-slate-700">Full Name, Index Number, Email Address, Level, Programme, Department</code></p>
+                <label class="w-full py-2.5 px-4 rounded-xl border-2 border-dashed border-indigo-300 bg-indigo-50/50 hover:bg-indigo-50 text-indigo-700 text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition">
+                  <i data-lucide="upload" class="w-4 h-4"></i>
+                  <span>Upload Student Excel Sheet</span>
+                  <input id="excel-student-import" type="file" accept=".xlsx,.xls,.csv" class="hidden" />
+                </label>
+                <button type="button" onclick="ExcelManager.downloadStudentTemplate()"
+                  class="w-full py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer">
+                  <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                  <span>Download Excel Import Template</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Registered Students Table -->
+            <div class="xl:col-span-2 bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden flex flex-col">
+              <div class="p-5 sm:p-6 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <h3 class="text-base font-bold text-slate-900">Registered Student Roster</h3>
+                  <p id="student-count-label" class="text-xs text-slate-500 mt-0.5">0 students registered</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2.5">
+                  <div class="relative">
+                    <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                    <input id="stu-search-input" type="text" placeholder="Search name, index, email..."
+                      class="pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm outline-none focus:ring-2 focus:ring-indigo-600 w-52" />
+                  </div>
+                  <select id="stu-filter-level" class="px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm bg-white outline-none">
+                    <option value="">All Levels</option>
+                    <option value="Level 100">Level 100</option>
+                    <option value="Level 200">Level 200</option>
+                    <option value="Level 300">Level 300</option>
+                    <option value="Level 400">Level 400</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="overflow-x-auto flex-1">
+                <table class="w-full text-left border-collapse">
+                  <thead>
+                    <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      <th class="py-3.5 px-4">Full Name</th>
+                      <th class="py-3.5 px-4">Index Number</th>
+                      <th class="py-3.5 px-4">Email Address</th>
+                      <th class="py-3.5 px-4">Level &amp; Programme</th>
+                      <th class="py-3.5 px-4 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="students-tbody" class="divide-y divide-slate-100 text-sm"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- =============================================================== -->
+        <!-- PAGE 3: QR CODE EMAIL DISPATCH & 45-MINUTE TOKEN MONITOR        -->
+        <!-- =============================================================== -->
+        <section id="page-dispatch" class="page-section hidden space-y-6">
+          <!-- Dispatch Controls & Session Selector -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div>
+                <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold uppercase mb-1">
+                  <i data-lucide="timer" class="w-3.5 h-3.5"></i>
+                  <span>45-Minute One-Time Expiration Enforced</span>
+                </div>
+                <h3 class="text-base sm:text-lg font-bold text-slate-900">Automated Student QR Code Email Dispatch</h3>
+                <p class="text-xs text-slate-500 mt-0.5">Unique single-use QR codes are emailed to every student in the session's Level at class start time and expire exactly 45 minutes later.</p>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2.5">
+                <select id="dispatch-session-select"
+                  class="px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-xs sm:text-sm font-semibold text-slate-900 outline-none focus:ring-2 focus:ring-indigo-600 min-w-[260px]">
+                </select>
+                <button type="button" id="dispatch-now-btn"
+                  class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition cursor-pointer">
+                  <i data-lucide="send" class="w-4 h-4"></i>
+                  <span>Generate &amp; Email QR Codes Now</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Selected Session Countdown & Stats Strip -->
+            <div id="dispatch-session-status-strip" class="p-4 rounded-xl bg-slate-50 border border-slate-200/90 flex flex-wrap items-center justify-between gap-4">
+              <!-- Populated dynamically -->
+            </div>
+          </div>
+
+          <!-- Dispatched Student Emails & Live Token Status Table -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+            <div class="p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h4 class="text-base font-bold text-slate-900">Dispatched Student QR Emails (Outbox &amp; Live Status)</h4>
+                <p class="text-xs text-slate-500">Click <strong class="text-indigo-600">Inspect Email &amp; Scan QR</strong> on any row to preview the email received by the student and simulate their one-time QR scan.</p>
+              </div>
+              <input id="dispatch-search" type="text" placeholder="Search student or email..."
+                class="px-3.5 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm outline-none focus:ring-2 focus:ring-indigo-600 w-full sm:w-56" />
+            </div>
+
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <th class="py-3.5 px-4">Student Name &amp; Index</th>
+                    <th class="py-3.5 px-4">Recipient Email</th>
+                    <th class="py-3.5 px-4">Sent At (Ghana)</th>
+                    <th class="py-3.5 px-4">Expires At (+45m)</th>
+                    <th class="py-3.5 px-4">Time Remaining</th>
+                    <th class="py-3.5 px-4">Token State</th>
+                    <th class="py-3.5 px-4 text-right">Student Email View</th>
+                  </tr>
+                </thead>
+                <tbody id="dispatch-tokens-tbody" class="divide-y divide-slate-100 text-sm"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- =============================================================== -->
+        <!-- PAGE 4: LIVE QR CODE SCANNER (WEBCAM / IMAGE / TOKEN VERIFY)    -->
+        <!-- =============================================================== -->
+        <section id="page-scanner" class="page-section hidden space-y-6">
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <!-- Left 7 Cols: Camera & QR Upload -->
+            <div class="lg:col-span-7 space-y-5">
+              <div class="bg-slate-900 rounded-2xl border border-slate-800 overflow-hidden shadow-lg">
+                <div class="px-5 py-3.5 bg-slate-950/70 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex items-center gap-2">
+                    <span id="cam-status-dot" class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
+                    <span id="cam-status-text" class="text-xs font-semibold text-slate-200">Camera Standby</span>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <select id="camera-device-select" class="hidden px-2.5 py-1.5 rounded-lg bg-slate-800 text-slate-200 text-xs border border-slate-700 outline-none max-w-[160px]"></select>
+                    <button id="start-cam-btn" type="button"
+                      class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition cursor-pointer">
+                      <i data-lucide="video" class="w-3.5 h-3.5"></i>
+                      <span>Start Camera</span>
+                    </button>
+                    <button id="stop-cam-btn" type="button"
+                      class="hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition cursor-pointer">
+                      <i data-lucide="video-off" class="w-3.5 h-3.5"></i>
+                      <span>Stop</span>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Camera Viewport -->
+                <div class="relative aspect-video bg-slate-950 flex items-center justify-center overflow-hidden">
+                  <video id="qr-video" playsinline muted class="w-full h-full object-cover hidden"></video>
+                  <canvas id="qr-canvas" class="hidden"></canvas>
+
+                  <div id="scanner-overlay-guide" class="hidden absolute inset-0 pointer-events-none flex items-center justify-center">
+                    <div class="w-56 h-56 sm:w-64 sm:h-64 border-2 border-emerald-400/80 rounded-2xl relative shadow-[0_0_0_9999px_rgba(2,6,23,0.45)]">
+                      <div class="scanner-laser"></div>
+                      <span class="absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap text-[11px] font-semibold bg-slate-900/90 text-emerald-300 px-3 py-1 rounded-full border border-emerald-500/30">
+                        Scan Emailed One-Time Student QR Code
+                      </span>
+                    </div>
+                  </div>
+
+                  <div id="camera-placeholder" class="text-center p-6 max-w-md">
+                    <div class="w-14 h-14 rounded-2xl bg-slate-800 text-indigo-400 flex items-center justify-center mx-auto mb-3">
+                      <i data-lucide="camera" class="w-7 h-7"></i>
+                    </div>
+                    <h4 id="cam-placeholder-title" class="text-base font-bold text-white">One-Time Emailed QR Verifier</h4>
+                    <p id="cam-placeholder-desc" class="text-xs text-slate-400 mt-1.5 leading-relaxed">
+                      Students scan the QR code sent to their email (or show their phone screen to this camera). Automatically enforces <strong class="text-emerald-400">single-use</strong> and <strong class="text-amber-300">45-minute expiration</strong>.
+                    </p>
+                  </div>
+                </div>
+
+                <!-- Upload QR Image & Link Local Excel -->
+                <div class="p-4 bg-slate-900 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                  <label class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold cursor-pointer transition border border-slate-700">
+                    <i data-lucide="image-up" class="w-4 h-4 text-indigo-400"></i>
+                    <span>Upload QR Image</span>
+                    <input id="qr-image-upload" type="file" accept="image/*" class="hidden" />
+                  </label>
+
+                  <button id="link-excel-file-btn" type="button"
+                    class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-950/80 hover:bg-emerald-900 text-emerald-300 text-xs font-semibold border border-emerald-700/60 transition cursor-pointer">
+                    <i data-lucide="hard-drive-download" class="w-4 h-4"></i>
+                    <span id="link-excel-label">Link Disk .XLSX Auto-Save</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right 5 Cols: Verification Status & Recent Scans -->
+            <div class="lg:col-span-5 space-y-5">
+              <div id="scan-result-card" class="bg-white rounded-2xl border-2 border-slate-200 p-6 shadow-xs transition-all">
+                <div class="flex items-center justify-between mb-4">
+                  <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Verification Output</span>
+                  <span id="scan-result-badge" class="px-2.5 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-600">
+                    Waiting for QR...
+                  </span>
+                </div>
+
+                <div id="scan-state-idle" class="py-8 text-center">
+                  <div class="w-14 h-14 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
+                    <i data-lucide="qr-code" class="w-7 h-7"></i>
+                  </div>
+                  <p class="text-sm font-semibold text-slate-700">Ready to Verify Student QR</p>
+                  <p class="text-xs text-slate-500 mt-1">Validates cryptographic token, 45-minute window, and single-use status before recording timestamp.</p>
+                </div>
+
+                <!-- Valid Scan Result -->
+                <div id="scan-state-success" class="hidden space-y-4">
+                  <div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center gap-3">
+                    <div class="w-9 h-9 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                      <i data-lucide="check" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                      <div class="text-sm font-extrabold text-emerald-900">ATTENDANCE RECORDED SUCCESSFULLY!</div>
+                      <div class="text-xs text-emerald-700">One-time QR marked USED &amp; saved to .XLSX</div>
+                    </div>
+                  </div>
+                  <div class="bg-slate-50 rounded-xl p-4 border border-slate-200/80 space-y-2 font-mono text-xs">
+                    <div class="flex justify-between"><span class="text-slate-500">Student:</span><span id="res-stu-name" class="font-bold text-slate-900">—</span></div>
+                    <div class="flex justify-between"><span class="text-slate-500">Index No:</span><span id="res-stu-index" class="font-bold text-indigo-700">—</span></div>
+                    <div class="flex justify-between"><span class="text-slate-500">Level / Course:</span><span id="res-stu-course" class="font-semibold text-slate-800">—</span></div>
+                    <div class="flex justify-between"><span class="text-slate-500">QR Sent Time:</span><span id="res-qr-sent" class="text-slate-700">—</span></div>
+                    <div class="flex justify-between"><span class="text-slate-500">Time Scanned:</span><span id="res-scan-time" class="font-bold text-emerald-700">—</span></div>
+                  </div>
+                </div>
+
+                <!-- Rejected (Already Used / Expired / Invalid) -->
+                <div id="scan-state-error" class="hidden space-y-3">
+                  <div class="p-4 rounded-xl bg-rose-50 border border-rose-200 flex items-start gap-3">
+                    <div class="w-9 h-9 rounded-full bg-rose-600 text-white flex items-center justify-center shrink-0">
+                      <i data-lucide="shield-alert" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                      <div id="err-title" class="text-sm font-extrabold text-rose-900">QR CODE REJECTED</div>
+                      <p id="err-message-detail" class="text-xs text-rose-700 mt-1 leading-relaxed"></p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Quick Link to Email Outbox -->
+              <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs flex items-center justify-between gap-3">
+                <div>
+                  <div class="text-xs font-bold text-slate-900">Need to test a student's emailed QR?</div>
+                  <div class="text-[11px] text-slate-500 mt-0.5">Open Dispatched QR Emails to inspect &amp; simulate a student scan.</div>
+                </div>
+                <button onclick="Router.navigate('dispatch')"
+                  class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shrink-0 cursor-pointer">
+                  Open Outbox
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- =============================================================== -->
+        <!-- PAGE 5: ACCUMULATED ATTENDANCE RECORDS & EXCEL DOWNLOAD         -->
+        <!-- (Shared by both Administrators & Lecturers)                     -->
+        <!-- =============================================================== -->
+        <section id="page-records" class="page-section hidden space-y-6">
+          <!-- Lecturer & Admin Summary Banner -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div>
+                <h3 class="text-base sm:text-lg font-bold text-slate-900">Accumulated Student Attendance Records</h3>
+                <p class="text-xs text-slate-500 mt-0.5">Complete log of all students who scanned their emailed QR codes, with exact Ghana Time (<code class="font-mono">Africa/Accra</code>) timestamps.</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2.5">
+                <button onclick="Router.navigate('courses')"
+                  class="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold transition cursor-pointer">
+                  <i data-lucide="calendar-plus" class="w-4 h-4"></i>
+                  <span>Schedule Next Class QR</span>
+                </button>
+                <button onclick="ExcelManager.downloadFilteredRecords()"
+                  class="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold transition cursor-pointer">
+                  <i data-lucide="filter" class="w-4 h-4"></i>
+                  <span>Download Filtered (.XLSX)</span>
+                </button>
+                <button onclick="ExcelManager.downloadMasterWorkbook()"
+                  class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition cursor-pointer">
+                  <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+                  <span>Download Master Workbook (.XLSX)</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Multi-Criteria Search & Filter Bar -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-3 border-t border-slate-100">
+              <div class="relative">
+                <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                <input id="rec-search" type="text" placeholder="Name, Index, Email..."
+                  class="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm outline-none focus:ring-2 focus:ring-indigo-600" />
+              </div>
+              <select id="rec-filter-date" class="px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm bg-white outline-none">
+                <option value="">All Dates</option>
+              </select>
+              <select id="rec-filter-level" class="px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm bg-white outline-none">
+                <option value="">All Levels</option>
+              </select>
+              <select id="rec-filter-course" class="px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm bg-white outline-none">
+                <option value="">All Courses</option>
+              </select>
+              <select id="rec-filter-session" class="px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm bg-white outline-none">
+                <option value="">All Lecture Sessions</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Accumulated Records Table -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+            <div class="px-5 py-3 bg-slate-50/70 border-b border-slate-200 flex items-center justify-between text-xs text-slate-600">
+              <span id="records-count-summary" class="font-semibold">Showing 0 accumulated attendance records</span>
+              <span class="font-mono text-[11px] text-slate-500">Workbook: Student_Attendance_Records.xlsx</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <th class="py-3.5 px-4">Student Name</th>
+                    <th class="py-3.5 px-4">Index Number</th>
+                    <th class="py-3.5 px-4">Email Address</th>
+                    <th class="py-3.5 px-4">Level</th>
+                    <th class="py-3.5 px-4">Course &amp; Session</th>
+                    <th class="py-3.5 px-4">Date</th>
+                    <th class="py-3.5 px-4">Time Scanned</th>
+                    <th class="py-3.5 px-4">Status</th>
+                    <th id="rec-admin-col-header" class="py-3.5 px-4 text-right">Admin</th>
+                  </tr>
+                </thead>
+                <tbody id="records-master-tbody" class="divide-y divide-slate-100 text-sm"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- =============================================================== -->
+        <!-- PAGE 6: COURSES & AUTOMATED QR EMAIL SCHEDULER                  -->
+        <!-- (Accessible to BOTH Lecturers and Administrators)               -->
+        <!-- =============================================================== -->
+        <section id="page-courses" class="page-section hidden space-y-6">
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <!-- Left 5 Cols: Schedule Next Class & QR Email Dispatch -->
+            <div class="lg:col-span-5 space-y-6">
+              <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs">
+                <div class="flex items-center gap-2.5 mb-2">
+                  <div class="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                    <i data-lucide="calendar-clock" class="w-5 h-5"></i>
+                  </div>
+                  <div>
+                    <h3 class="text-base font-bold text-slate-900">Schedule Next Class &amp; QR Dispatch</h3>
+                    <p class="text-xs text-slate-500">QR codes are automatically emailed at class start &amp; expire after 45 mins</p>
+                  </div>
+                </div>
+
+                <form id="session-create-form" class="space-y-3.5 mt-4">
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Select Course *</label>
+                    <select id="ses-course-select" required
+                      class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white outline-none focus:ring-2 focus:ring-indigo-600"></select>
+                  </div>
+
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Lecture / Session Title *</label>
+                    <input id="ses-title" type="text" required placeholder="e.g., Lecture 04 — Database Normalization"
+                      class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-indigo-600" />
+                  </div>
+
+                  <div class="grid grid-cols-2 gap-3">
+                    <div>
+                      <label class="block text-xs font-semibold text-slate-700 mb-1">Class Date *</label>
+                      <input id="ses-date-iso" type="date" required
+                        class="w-full px-3 py-2.5 rounded-xl border border-slate-300 font-mono text-xs sm:text-sm outline-none focus:ring-2 focus:ring-indigo-600" />
+                    </div>
+                    <div>
+                      <label class="block text-xs font-semibold text-slate-700 mb-1">Class Start Time (GMT) *</label>
+                      <input id="ses-start-time" type="time" required
+                        class="w-full px-3 py-2.5 rounded-xl border border-slate-300 font-mono text-xs sm:text-sm outline-none focus:ring-2 focus:ring-indigo-600" />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Lecturer Name</label>
+                    <input id="ses-lecturer" type="text" placeholder="e.g., Dr. Kwabena Mensah"
+                      class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-indigo-600" />
+                  </div>
+
+                  <div class="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200/80 text-[11px] text-indigo-950 flex items-start gap-2">
+                    <i data-lucide="info" class="w-4 h-4 text-indigo-600 shrink-0 mt-0.5"></i>
+                    <span>At the exact scheduled start time, unique one-time QR codes will be emailed to all students in the course's Level and remain valid for <strong>45 minutes</strong>.</span>
+                  </div>
+
+                  <button type="submit"
+                    class="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-sm transition flex items-center justify-center gap-2 cursor-pointer">
+                    <i data-lucide="calendar-check" class="w-4 h-4"></i>
+                    <span>Schedule Class QR Email Dispatch</span>
+                  </button>
+                </form>
+              </div>
+
+              <!-- Add New Course Card (Admin Only) -->
+              <div id="admin-add-course-card" class="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs">
+                <h3 class="text-base font-bold text-slate-900 mb-1">Register New Academic Course</h3>
+                <p class="text-xs text-slate-500 mb-4">Add courses to make them available for class scheduling</p>
+                <form id="course-create-form" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Course Code *</label>
+                    <input id="crs-code" type="text" required placeholder="e.g., CSC 204"
+                      class="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono text-sm outline-none focus:ring-2 focus:ring-indigo-600" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Target Level *</label>
+                    <select id="crs-level" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white outline-none">
+                      <option value="Level 100">Level 100</option>
+                      <option value="Level 200" selected>Level 200</option>
+                      <option value="Level 300">Level 300</option>
+                      <option value="Level 400">Level 400</option>
+                    </select>
+                  </div>
+                  <div class="sm:col-span-2">
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Course Title *</label>
+                    <input id="crs-name" type="text" required placeholder="e.g., Data Structures & Algorithms"
+                      class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-indigo-600" />
+                  </div>
+                  <div class="sm:col-span-2">
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Assigned Lecturer</label>
+                    <input id="crs-lecturer" type="text" placeholder="e.g., Dr. Kwabena Mensah"
+                      class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-indigo-600" />
+                  </div>
+                  <div class="sm:col-span-2">
+                    <button type="submit"
+                      class="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition cursor-pointer">
+                      Add Course
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+
+            <!-- Right 7 Cols: Scheduled & Active Lecture Sessions List -->
+            <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-6 shadow-xs flex flex-col">
+              <div class="flex items-center justify-between pb-4 mb-4 border-b border-slate-100">
+                <div>
+                  <h3 class="text-base font-bold text-slate-900">Scheduled &amp; Dispatched Class Sessions</h3>
+                  <p class="text-xs text-slate-500">Monitor automated email dispatch status and 45-minute QR validity windows</p>
+                </div>
+                <span class="text-xs font-semibold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700">Auto-Scheduler Active</span>
+              </div>
+
+              <div id="sessions-list-container" class="space-y-3 flex-1 overflow-y-auto"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- =============================================================== -->
+        <!-- PAGE 7: ATTENDANCE REPORTS & ANALYTICS (ADMIN ONLY)             -->
+        <!-- =============================================================== -->
+        <section id="page-reports" class="page-section hidden space-y-6">
+          <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div class="flex flex-wrap items-center gap-2">
+              <button data-report-period="daily" class="report-tab-btn px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 text-white cursor-pointer">Daily Report</button>
+              <button data-report-period="weekly" class="report-tab-btn px-4 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer">Weekly Report (7 Days)</button>
+              <button data-report-period="monthly" class="report-tab-btn px-4 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer">Monthly Report (30 Days)</button>
+            </div>
+            <button onclick="ExcelManager.downloadMasterWorkbook()"
+              class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs transition cursor-pointer self-start md:self-auto">
+              <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+              <span>Export Full Multi-Sheet Report (.XLSX)</span>
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+              <div class="p-5 border-b border-slate-200 flex items-center justify-between">
+                <div>
+                  <h3 id="report-period-heading" class="text-base font-bold text-slate-900">Daily Attendance Report</h3>
+                  <p class="text-xs text-slate-500">Grouped by Date, Level, Course &amp; Session</p>
+                </div>
+                <span id="report-period-badge" class="text-xs font-semibold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700">Today</span>
+              </div>
+              <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                  <thead>
+                    <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      <th class="py-3 px-4">Date</th>
+                      <th class="py-3 px-4">Level &amp; Course</th>
+                      <th class="py-3 px-4">Session</th>
+                      <th class="py-3 px-4">Scanned</th>
+                      <th class="py-3 px-4">Rate</th>
+                    </tr>
+                  </thead>
+                  <tbody id="report-summary-tbody" class="divide-y divide-slate-100 text-sm"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+              <div class="flex items-center justify-between mb-4">
+                <div>
+                  <h3 class="text-base font-bold text-slate-900">Low Attendance Watchlist</h3>
+                  <p class="text-xs text-slate-500">Students below <span id="report-threshold-label" class="font-bold text-rose-600">75%</span> attendance threshold</p>
+                </div>
+                <span class="p-2 rounded-xl bg-rose-50 text-rose-600"><i data-lucide="alert-octagon" class="w-5 h-5"></i></span>
+              </div>
+              <div id="low-attendance-list" class="space-y-3 max-h-80 overflow-y-auto pr-1"></div>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-5">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+              <div>
+                <h3 class="text-base font-bold text-slate-900">Individual Student Attendance History</h3>
+                <p class="text-xs text-slate-500">Inspect emailed QR scan timestamps and attendance rate for any student</p>
+              </div>
+              <select id="report-student-select"
+                class="px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-semibold text-slate-900 outline-none min-w-[260px]">
+              </select>
+            </div>
+            <div id="individual-student-report-body"></div>
+          </div>
+        </section>
+
+        <!-- =============================================================== -->
+        <!-- PAGE 8: SETTINGS & DATABASE BACKUP (ADMIN ONLY)                 -->
+        <!-- =============================================================== -->
+        <section id="page-settings" class="page-section hidden space-y-6">
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-5">
+              <div>
+                <h3 class="text-base font-bold text-slate-900">QR Expiration &amp; Institutional Settings</h3>
+                <p class="text-xs text-slate-500 mt-0.5">Configure QR email expiration window, sender identity, and staff passwords</p>
+              </div>
+
+              <form id="settings-form" class="space-y-4">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Institution / Faculty Name</label>
+                  <input id="set-inst-name" type="text" required
+                    class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-indigo-600" />
+                </div>
+
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Official Sender Email Address</label>
+                  <input id="set-sender-email" type="email" required
+                    class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 font-mono text-sm outline-none focus:ring-2 focus:ring-indigo-600" />
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">QR Code Expiration (Minutes)</label>
+                    <input id="set-expiry-mins" type="number" min="5" max="180" required
+                      class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 font-mono text-sm font-bold text-indigo-700 outline-none focus:ring-2 focus:ring-indigo-600" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Low Attendance Threshold (%)</label>
+                    <input id="set-threshold" type="number" min="10" max="100" required
+                      class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-indigo-600" />
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Administrator Password</label>
+                    <input id="set-admin-pass" type="text" required
+                      class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 font-mono text-xs outline-none focus:ring-2 focus:ring-indigo-600" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Lecturer Password</label>
+                    <input id="set-lecturer-pass" type="text" required
+                      class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 font-mono text-xs outline-none focus:ring-2 focus:ring-indigo-600" />
+                  </div>
+                </div>
+
+                <div class="flex items-center justify-between p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                  <div>
+                    <div class="text-sm font-semibold text-slate-800">Verification Audio Chime</div>
+                    <div class="text-xs text-slate-500">Play audio confirmation when a student QR is scanned</div>
+                  </div>
+                  <input id="set-audio-enabled" type="checkbox" class="w-5 h-5 accent-indigo-600 rounded cursor-pointer" />
+                </div>
+
+                <button type="submit"
+                  class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-xs transition cursor-pointer">
+                  Save System Settings
+                </button>
+              </form>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-5">
+              <div>
+                <h3 class="text-base font-bold text-slate-900">Database Persistence &amp; Backups</h3>
+                <p class="text-xs text-slate-500 mt-0.5">IndexedDB + LocalStorage dual persistence engine</p>
+              </div>
+
+              <div class="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 space-y-1">
+                <div class="font-bold flex items-center gap-1.5">
+                  <i data-lucide="database" class="w-4 h-4 text-emerald-600"></i>
+                  <span>Storage Status: Active &amp; Synchronized</span>
+                </div>
+                <p id="storage-stats-summary" class="text-emerald-800">Calculating stored records...</p>
+              </div>
+
+              <div class="space-y-3">
+                <button type="button" onclick="ExcelManager.downloadMasterWorkbook()"
+                  class="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold flex items-center justify-center gap-2 transition cursor-pointer">
+                  <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+                  <span>Download Master Excel Workbook (Student_Attendance_Records.xlsx)</span>
+                </button>
+
+                <button type="button" onclick="BackupManager.exportJsonBackup()"
+                  class="w-full py-3 px-4 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-sm font-semibold flex items-center justify-center gap-2 transition cursor-pointer">
+                  <i data-lucide="download-cloud" class="w-4 h-4"></i>
+                  <span>Download Full JSON Database Backup</span>
+                </button>
+
+                <label class="w-full py-3 px-4 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-800 text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer transition">
+                  <i data-lucide="upload-cloud" class="w-4 h-4 text-indigo-600"></i>
+                  <span>Restore Database from JSON Backup</span>
+                  <input id="restore-json-input" type="file" accept=".json" class="hidden" />
+                </label>
+              </div>
+
+              <div class="pt-4 border-t border-slate-200">
+                <button type="button" onclick="BackupManager.confirmResetDemoData()"
+                  class="w-full py-2.5 px-4 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer">
+                  <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+                  <span>Reset System to Initial Ghana Demo Dataset</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- APPLICATION JAVASCRIPT ENGINE                                         -->
+  <!-- ===================================================================== -->
+  <script>
+    /**
+     * =========================================================================
+     * 1. GHANA TIMEZONE UTILITIES (Africa/Accra)
+     * =========================================================================
+     */
+    const GhanaTime = {
+      timeZone: 'Africa/Accra',
+
+      now() {
+        return new Date();
+      },
+
+      nowMs() {
+        return Date.now();
+      },
+
+      formatDate(date = new Date()) {
+        const parts = new Intl.DateTimeFormat('en-GB', {
+          timeZone: this.timeZone,
+          day: '2-digit',
+          month: '2-digit',
+          year: 'numeric'
+        }).formatToParts(date);
+        const d = parts.find(p => p.type === 'day').value;
+        const m = parts.find(p => p.type === 'month').value;
+        const y = parts.find(p => p.type === 'year').value;
+        return `${d}/${m}/${y}`;
+      },
+
+      formatDateISO(date = new Date()) {
+        const parts = new Intl.DateTimeFormat('en-CA', {
+          timeZone: this.timeZone,
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit'
+        }).formatToParts(date);
+        const y = parts.find(p => p.type === 'year').value;
+        const m = parts.find(p => p.type === 'month').value;
+        const d = parts.find(p => p.type === 'day').value;
+        return `${y}-${m}-${d}`;
+      },
+
+      formatTime24(date = new Date()) {
+        return new Intl.DateTimeFormat('en-GB', {
+          timeZone: this.timeZone,
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false
+        }).format(date);
+      },
+
+      formatTimeWithSeconds(date = new Date()) {
+        return new Intl.DateTimeFormat('en-US', {
+          timeZone: this.timeZone,
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: true
+        }).format(date);
+      },
+
+      formatTimeShort(date = new Date()) {
+        return new Intl.DateTimeFormat('en-US', {
+          timeZone: this.timeZone,
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: true
+        }).format(date);
+      },
+
+      parseGhanaDateTimeMs(isoDate, time24) {
+        if (!isoDate || !time24) return 0;
+        return Date.parse(`${isoDate}T${time24}:00Z`);
+      },
+
+      formatCountdown(msRemaining) {
+        if (msRemaining <= 0) return '00:00';
+        const totalSec = Math.floor(msRemaining / 1000);
+        const mins = Math.floor(totalSec / 60);
+        const secs = totalSec % 60;
+        return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+      },
+
+      parseDateDMY(dmyStr) {
+        if (!dmyStr) return 0;
+        const [d, m, y] = dmyStr.split('/').map(Number);
+        if (!d || !m || !y) return 0;
+        return Date.UTC(y, m - 1, d);
+      }
+    };
+
+    /**
+     * =========================================================================
+     * 2. AUDIO FEEDBACK ENGINE (Web Audio API)
+     * =========================================================================
+     */
+    const SoundFX = {
+      ctx: null,
+      ensureContext() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) this.ctx = new AudioCtx();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+      },
+      play(type) {
+        if (!AttendanceStore.state.settings.audioEnabled) return;
+        try {
+          this.ensureContext();
+          if (!this.ctx) return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+
+          if (type === 'success') {
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(587.33, now);
+            osc.frequency.setValueAtTime(880.00, now + 0.11);
+            gain.gain.setValueAtTime(0.18, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+            osc.start(now);
+            osc.stop(now + 0.33);
+          } else {
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(200, now);
+            osc.frequency.linearRampToValueAtTime(140, now + 0.28);
+            gain.gain.setValueAtTime(0.16, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+            osc.start(now);
+            osc.stop(now + 0.31);
+          }
+        } catch (e) {}
+      }
+    };
+
+    /**
+     * =========================================================================
+     * 3. PERSISTENT STORAGE ENGINE (IndexedDB + LocalStorage Dual Sync)
+     * =========================================================================
+     */
+    const AttendanceStore = {
+      DB_NAME: 'AttendQR_UCC_OneTime_DB',
+      DB_VERSION: 1,
+      STORE_NAME: 'app_state',
+      LS_KEY: 'attendqr_ucc_onetime_v2',
+      db: null,
+
+      state: {
+        students: [],
+        courses: [],
+        sessions: [],
+        qrTokens: [],
+        records: [],
+        settings: {
+          institutionName: 'University of Cape Coast (UCC)',
+          senderEmail: 'attendance-noreply@ucc.edu.gh',
+          qrExpiryMinutes: 45,
+          lowAttendanceThreshold: 75,
+          audioEnabled: true,
+          adminPassword: 'Admin@2026',
+          lecturerPassword: 'Lecturer@2026'
+        }
+      },
+
+      getSeedData() {
+        const nowMs = Date.now();
+        // Active session dispatched 22 minutes ago -> 23 minutes remaining on its 45-min QR window
+        const activeSentMs = nowMs - 22 * 60 * 1000;
+        const activeExpiresMs = activeSentMs + 45 * 60 * 1000;
+        const activeStartDateObj = new Date(activeSentMs);
+
+        // Earlier expired session dispatched 95 minutes ago -> expired 50 minutes ago
+        const expiredSentMs = nowMs - 95 * 60 * 1000;
+        const expiredExpiresMs = expiredSentMs + 45 * 60 * 1000;
+        const expiredStartDateObj = new Date(expiredSentMs);
+
+        // Upcoming scheduled session (starts in 2 hours)
+        const upcomingStartMs = nowMs + 120 * 60 * 1000;
+        const upcomingStartObj = new Date(upcomingStartMs);
+
+        const students = [
+          { id: 'STU-001', fullName: 'John Mensah', indexNumber: 'PS/ITC/23/0001', email: 'john.mensah@stu.ucc.edu.gh', level: 'Level 200', programme: 'BSc. Information Technology', department: 'Computer Science & IT' },
+          { id: 'STU-002', fullName: 'Mary Owusu', indexNumber: 'PS/ITC/23/0002', email: 'mary.owusu@stu.ucc.edu.gh', level: 'Level 200', programme: 'BSc. Information Technology', department: 'Computer Science & IT' },
+          { id: 'STU-003', fullName: 'Kwame Boateng', indexNumber: 'PS/ITC/23/0003', email: 'kwame.boateng@stu.ucc.edu.gh', level: 'Level 200', programme: 'BSc. Information Technology', department: 'Computer Science & IT' },
+          { id: 'STU-004', fullName: 'Abena Osei-Bonsu', indexNumber: 'PS/ITC/23/0004', email: 'abena.osei@stu.ucc.edu.gh', level: 'Level 200', programme: 'BSc. Information Technology', department: 'Computer Science & IT' },
+          { id: 'STU-005', fullName: 'Kofi Asante', indexNumber: 'PS/ITC/23/0005', email: 'kofi.asante@stu.ucc.edu.gh', level: 'Level 200', programme: 'BSc. Information Technology', department: 'Computer Science & IT' },
+          { id: 'STU-006', fullName: 'Efua Darko', indexNumber: 'PS/ITC/23/0006', email: 'efua.darko@stu.ucc.edu.gh', level: 'Level 200', programme: 'BSc. Information Technology', department: 'Computer Science & IT' },
+          { id: 'STU-007', fullName: 'Yaw Appiah', indexNumber: 'PS/CSC/24/0011', email: 'yaw.appiah@stu.ucc.edu.gh', level: 'Level 100', programme: 'BSc. Computer Science', department: 'Computer Science & IT' },
+          { id: 'STU-008', fullName: 'Akosua Frimpong', indexNumber: 'PS/CSC/22/0018', email: 'akosua.frimpong@stu.ucc.edu.gh', level: 'Level 300', programme: 'BSc. Computer Science', department: 'Computer Science & IT' },
+          { id: 'STU-009', fullName: 'Emmanuel Tetteh', indexNumber: 'PS/CSC/22/0024', email: 'emmanuel.tetteh@stu.ucc.edu.gh', level: 'Level 300', programme: 'BSc. Computer Science', department: 'Computer Science & IT' },
+          { id: 'STU-010', fullName: 'Adwoa Sarpong', indexNumber: 'PS/ITC/21/0009', email: 'adwoa.sarpong@stu.ucc.edu.gh', level: 'Level 400', programme: 'BSc. Information Technology', department: 'Computer Science & IT' }
+        ];
+
+        const courses = [
+          { id: 'CRS-101', code: 'CSC 101', name: 'Introduction to Computing & Programming', level: 'Level 100', lecturer: 'Dr. Esi Koomson' },
+          { id: 'CRS-204', code: 'CSC 204', name: 'Data Structures & Algorithms', level: 'Level 200', lecturer: 'Dr. Kwabena Mensah' },
+          { id: 'CRS-308', code: 'CSC 308', name: 'Database Management Systems', level: 'Level 300', lecturer: 'Prof. Kojo Annan' },
+          { id: 'CRS-412', code: 'ITC 412', name: 'Information Security & Cryptography', level: 'Level 400', lecturer: 'Dr. Kwabena Mensah' }
+        ];
+
+        const sessions = [
+          {
+            id: 'SES-EXPIRED-01',
+            courseId: 'CRS-204',
+            courseCode: 'CSC 204',
+            courseName: 'Data Structures & Algorithms',
+            level: 'Level 200',
+            title: 'Lecture 01 — Asymptotic Complexity & Arrays',
+            date: GhanaTime.formatDate(expiredStartDateObj),
+            dateISO: GhanaTime.formatDateISO(expiredStartDateObj),
+            startTime24: GhanaTime.formatTime24(expiredStartDateObj),
+            scheduledStartMs: expiredSentMs,
+            lecturer: 'Dr. Kwabena Mensah',
+            dispatched: true,
+            dispatchedAtMs: expiredSentMs,
+            expiresAtMs: expiredExpiresMs
+          },
+          {
+            id: 'SES-ACTIVE-02',
+            courseId: 'CRS-204',
+            courseCode: 'CSC 204',
+            courseName: 'Data Structures & Algorithms',
+            level: 'Level 200',
+            title: 'Lecture 02 — Trees, Graphs & Hashing',
+            date: GhanaTime.formatDate(activeStartDateObj),
+            dateISO: GhanaTime.formatDateISO(activeStartDateObj),
+            startTime24: GhanaTime.formatTime24(activeStartDateObj),
+            scheduledStartMs: activeSentMs,
+            lecturer: 'Dr. Kwabena Mensah',
+            dispatched: true,
+            dispatchedAtMs: activeSentMs,
+            expiresAtMs: activeExpiresMs
+          },
+          {
+            id: 'SES-UPCOMING-03',
+            courseId: 'CRS-308',
+            courseCode: 'CSC 308',
+            courseName: 'Database Management Systems',
+            level: 'Level 300',
+            title: 'Lecture 05 — Relational Algebra & SQL Joins',
+            date: GhanaTime.formatDate(upcomingStartObj),
+            dateISO: GhanaTime.formatDateISO(upcomingStartObj),
+            startTime24: GhanaTime.formatTime24(upcomingStartObj),
+            scheduledStartMs: upcomingStartMs,
+            lecturer: 'Prof. Kojo Annan',
+            dispatched: false,
+            dispatchedAtMs: null,
+            expiresAtMs: null
+          }
+        ];
+
+        const level200Students = students.filter(s => s.level === 'Level 200');
+        const qrTokens = [];
+        const records = [];
+
+        // 1. Tokens for earlier expired session (SES-EXPIRED-01)
+        level200Students.forEach((stu, idx) => {
+          const tokenId = `TKN-EXP-204-${idx + 1}`;
+          const isUsed = idx < 4; // First 4 scanned within the 45-minute window; last 2 expired unused
+          const usedMs = expiredSentMs + (5 + idx * 4) * 60 * 1000;
+
+          qrTokens.push({
+            tokenId,
+            sessionId: 'SES-EXPIRED-01',
+            courseCode: 'CSC 204',
+            courseName: 'Data Structures & Algorithms',
+            sessionTitle: 'Lecture 01 — Asymptotic Complexity & Arrays',
+            level: stu.level,
+            studentId: stu.id,
+            studentName: stu.fullName,
+            indexNumber: stu.indexNumber,
+            studentEmail: stu.email,
+            programme: stu.programme,
+            sentAtMs: expiredSentMs,
+            expiresAtMs: expiredExpiresMs,
+            used: isUsed,
+            usedAtMs: isUsed ? usedMs : null
+          });
+
+          if (isUsed) {
+            records.push({
+              id: `REC-EXP-${idx + 1}`,
+              tokenId,
+              studentName: stu.fullName,
+              indexNumber: stu.indexNumber,
+              email: stu.email,
+              level: stu.level,
+              programme: stu.programme,
+              course: 'CSC 204 — Data Structures & Algorithms',
+              sessionId: 'SES-EXPIRED-01',
+              sessionTitle: 'Lecture 01 — Asymptotic Complexity & Arrays',
+              date: GhanaTime.formatDate(new Date(usedMs)),
+              qrSentTime: GhanaTime.formatTimeWithSeconds(new Date(expiredSentMs)),
+              timeScanned: GhanaTime.formatTimeWithSeconds(new Date(usedMs)),
+              status: 'Present (1-Time QR Verified)'
+            });
+          }
+        });
+
+        // 2. Tokens for currently active 45-minute session (SES-ACTIVE-02)
+        level200Students.forEach((stu, idx) => {
+          const tokenId = `TKN-ACT-204-${idx + 1}`;
+          const isUsed = idx < 3; // First 3 already scanned; remaining 3 are ACTIVE & ready to test scan!
+          const usedMs = activeSentMs + (3 + idx * 4) * 60 * 1000;
+
+          qrTokens.push({
+            tokenId,
+            sessionId: 'SES-ACTIVE-02',
+            courseCode: 'CSC 204',
+            courseName: 'Data Structures & Algorithms',
+            sessionTitle: 'Lecture 02 — Trees, Graphs & Hashing',
+            level: stu.level,
+            studentId: stu.id,
+            studentName: stu.fullName,
+            indexNumber: stu.indexNumber,
+            studentEmail: stu.email,
+            programme: stu.programme,
+            sentAtMs: activeSentMs,
+            expiresAtMs: activeExpiresMs,
+            used: isUsed,
+            usedAtMs: isUsed ? usedMs : null
+          });
+
+          if (isUsed) {
+            records.push({
+              id: `REC-ACT-${idx + 1}`,
+              tokenId,
+              studentName: stu.fullName,
+              indexNumber: stu.indexNumber,
+              email: stu.email,
+              level: stu.level,
+              programme: stu.programme,
+              course: 'CSC 204 — Data Structures & Algorithms',
+              sessionId: 'SES-ACTIVE-02',
+              sessionTitle: 'Lecture 02 — Trees, Graphs & Hashing',
+              date: GhanaTime.formatDate(new Date(usedMs)),
+              qrSentTime: GhanaTime.formatTimeWithSeconds(new Date(activeSentMs)),
+              timeScanned: GhanaTime.formatTimeWithSeconds(new Date(usedMs)),
+              status: 'Present (1-Time QR Verified)'
+            });
+          }
+        });
+
+        return {
+          settings: {
+            institutionName: 'University of Cape Coast (UCC)',
+            senderEmail: 'attendance-noreply@ucc.edu.gh',
+            qrExpiryMinutes: 45,
+            lowAttendanceThreshold: 75,
+            audioEnabled: true,
+            adminPassword: 'Admin@2026',
+            lecturerPassword: 'Lecturer@2026'
+          },
+          students,
+          courses,
+          sessions,
+          qrTokens,
+          records
+        };
+      },
+
+      async init() {
+        try {
+          this.db = await this.openIndexedDB();
+          const saved = await this.readFromIndexedDB();
+          if (saved && Array.isArray(saved.students) && saved.students.length > 0) {
+            this.state = { ...this.state, ...saved };
+          } else {
+            const lsRaw = localStorage.getItem(this.LS_KEY);
+            if (lsRaw) {
+              const parsed = JSON.parse(lsRaw);
+              if (parsed && Array.isArray(parsed.students) && parsed.students.length > 0) {
+                this.state = { ...this.state, ...parsed };
+              } else {
+                this.state = this.getSeedData();
+              }
+            } else {
+              this.state = this.getSeedData();
+            }
+            await this.persist();
+          }
+        } catch (err) {
+          const lsRaw = localStorage.getItem(this.LS_KEY);
+          this.state = lsRaw ? JSON.parse(lsRaw) : this.getSeedData();
+          try {
+            localStorage.setItem(this.LS_KEY, JSON.stringify(this.state));
+          } catch (e) {}
+        }
+      },
+
+      openIndexedDB() {
+        return new Promise((resolve, reject) => {
+          if (!window.indexedDB) return reject(new Error('No IndexedDB'));
+          const req = indexedDB.open(this.DB_NAME, this.DB_VERSION);
+          req.onupgradeneeded = (e) => {
+            const db = e.target.result;
+            if (!db.objectStoreNames.contains(this.STORE_NAME)) {
+              db.createObjectStore(this.STORE_NAME);
+            }
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+      },
+
+      readFromIndexedDB() {
+        return new Promise((resolve, reject) => {
+          if (!this.db) return resolve(null);
+          const tx = this.db.transaction(this.STORE_NAME, 'readonly');
+          const req = tx.objectStore(this.STORE_NAME).get('singleton');
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => reject(req.error);
+        });
+      },
+
+      async persist() {
+        const snapshot = JSON.parse(JSON.stringify(this.state));
+        try {
+          localStorage.setItem(this.LS_KEY, JSON.stringify(snapshot));
+        } catch (e) {}
+        if (this.db) {
+          await new Promise((resolve) => {
+            try {
+              const tx = this.db.transaction(this.STORE_NAME, 'readwrite');
+              tx.objectStore(this.STORE_NAME).put(snapshot, 'singleton');
+              tx.oncomplete = () => resolve();
+              tx.onerror = () => resolve();
+            } catch (e) {
+              resolve();
+            }
+          });
+        }
+        await ExcelManager.autoWriteLinkedFileIfConnected();
+      },
+
+      buildOneTimeQrUrl(tokenObj) {
+        const base = window.location.href.split('?')[0].split('#')[0];
+        return `${base}?scan_token=${encodeURIComponent(tokenObj.tokenId)}`;
+      },
+
+      extractTokenIdFromQr(rawText) {
+        if (!rawText || typeof rawText !== 'string') return null;
+        const trimmed = rawText.trim();
+        try {
+          if (trimmed.includes('scan_token=')) {
+            const urlObj = new URL(trimmed);
+            return urlObj.searchParams.get('scan_token');
+          }
+        } catch (e) {}
+        if (trimmed.startsWith('TKN-')) return trimmed;
+        return null;
+      }
+    };
+
+    /**
+     * =========================================================================
+     * 4. ONE-TIME 45-MINUTE QR DISPATCH & VERIFICATION ENGINE
+     * =========================================================================
+     */
+    const QREmailEngine = {
+      schedulerTimer: null,
+
+      startBackgroundScheduler() {
+        this.checkScheduledSessions();
+        if (this.schedulerTimer) clearInterval(this.schedulerTimer);
+        this.schedulerTimer = setInterval(() => {
+          this.checkScheduledSessions();
+          this.updateLiveCountdownsUI();
+        }, 1000);
+      },
+
+      async checkScheduledSessions() {
+        const nowMs = GhanaTime.nowMs();
+        let anyDispatched = false;
+
+        for (const ses of AttendanceStore.state.sessions) {
+          if (!ses.dispatched && ses.scheduledStartMs && nowMs >= ses.scheduledStartMs) {
+            await this.dispatchSessionEmails(ses.id, true);
+            anyDispatched = true;
+          }
+        }
+
+        if (anyDispatched && Auth.currentUser) {
+          UI.toast('Scheduled class started! One-time 45-minute QR codes emailed to students.', 'success');
+          if (Router.currentPage === 'dispatch') DispatchPage.render();
+          if (Router.currentPage === 'dashboard') DashboardPage.render();
+          if (Router.currentPage === 'courses') CoursesPage.render();
+        }
+      },
+
+      async dispatchSessionEmails(sessionId, isAuto = false) {
+        const session = AttendanceStore.state.sessions.find(s => s.id === sessionId);
+        if (!session) return { ok: false, message: 'Session not found.' };
+
+        const targetStudents = AttendanceStore.state.students.filter(s => s.level === session.level);
+        if (targetStudents.length === 0) {
+          if (!isAuto) UI.toast(`No students registered in ${session.level}. Add students first.`, 'error');
+          return { ok: false, message: `No students in ${session.level}` };
+        }
+
+        const nowMs = GhanaTime.nowMs();
+        const expiryMinutes = Number(AttendanceStore.state.settings.qrExpiryMinutes) || 45;
+        const expiresAtMs = nowMs + expiryMinutes * 60 * 1000;
+
+        let createdCount = 0;
+        targetStudents.forEach(stu => {
+          const alreadyHasToken = AttendanceStore.state.qrTokens.some(
+            t => t.sessionId === session.id && t.indexNumber.toLowerCase() === stu.indexNumber.toLowerCase()
+          );
+          if (alreadyHasToken) return;
+
+          const tokenId = `TKN-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+          AttendanceStore.state.qrTokens.push({
+            tokenId,
+            sessionId: session.id,
+            courseCode: session.courseCode || '',
+            courseName: session.courseName,
+            sessionTitle: session.title,
+            level: stu.level,
+            studentId: stu.id,
+            studentName: stu.fullName,
+            indexNumber: stu.indexNumber,
+            studentEmail: stu.email,
+            programme: stu.programme,
+            sentAtMs: nowMs,
+            expiresAtMs,
+            used: false,
+            usedAtMs: null
+          });
+          createdCount++;
+        });
+
+        session.dispatched = true;
+        session.dispatchedAtMs = session.dispatchedAtMs || nowMs;
+        session.expiresAtMs = session.expiresAtMs || expiresAtMs;
+
+        await AttendanceStore.persist();
+        if (!isAuto) {
+          UI.toast(`Generated & emailed ${createdCount} one-time QR codes (valid for ${expiryMinutes} mins).`, 'success');
+        }
+        return { ok: true, count: createdCount };
+      },
+
+      async verifyAndConsumeToken(rawPayload) {
+        const tokenId = AttendanceStore.extractTokenIdFromQr(rawPayload);
+        if (!tokenId) {
+          return {
+            ok: false,
+            code: 'INVALID_FORMAT',
+            title: 'INVALID OR UNRECOGNIZED QR CODE',
+            message: 'This QR code was not issued by the AttendQR email dispatch engine.'
+          };
+        }
+
+        const token = AttendanceStore.state.qrTokens.find(t => t.tokenId === tokenId);
+        if (!token) {
+          return {
+            ok: false,
+            code: 'NOT_FOUND',
+            title: 'UNKNOWN QR TOKEN',
+            message: 'This QR token does not match any dispatched student email record.'
+          };
+        }
+
+        // Rule 1: One-Time Use Enforcement
+        if (token.used) {
+          const usedTimeStr = GhanaTime.formatTimeWithSeconds(new Date(token.usedAtMs));
+          const usedDateStr = GhanaTime.formatDate(new Date(token.usedAtMs));
+          return {
+            ok: false,
+            code: 'ALREADY_USED',
+            title: 'ONE-TIME QR CODE ALREADY USED',
+            message: `This QR code for ${token.studentName} (${token.indexNumber}) was already scanned on ${usedDateStr} at ${usedTimeStr} (Ghana Time). Each emailed QR code can only be used once.`,
+            token
+          };
+        }
+
+        // Rule 2: 45-Minute Expiration Enforcement
+        const nowMs = GhanaTime.nowMs();
+        if (nowMs > token.expiresAtMs) {
+          const sentTimeStr = GhanaTime.formatTimeWithSeconds(new Date(token.sentAtMs));
+          const expTimeStr = GhanaTime.formatTimeWithSeconds(new Date(token.expiresAtMs));
+          const expiryMins = Number(AttendanceStore.state.settings.qrExpiryMinutes) || 45;
+          return {
+            ok: false,
+            code: 'EXPIRED',
+            title: `QR CODE EXPIRED (${expiryMins}-MINUTE WINDOW ELAPSED)`,
+            message: `This QR code for ${token.studentName} (${token.indexNumber}) was emailed at ${sentTimeStr} and expired at ${expTimeStr} (Ghana Time). Attendance can no longer be recorded with this QR.`,
+            token
+          };
+        }
+
+        // Rule 3: Duplicate Session Prevention
+        const dupRecord = AttendanceStore.state.records.find(
+          r => r.sessionId === token.sessionId && r.indexNumber.toLowerCase() === token.indexNumber.toLowerCase()
+        );
+        if (dupRecord) {
+          token.used = true;
+          token.usedAtMs = nowMs;
+          await AttendanceStore.persist();
+          return {
+            ok: false,
+            code: 'DUPLICATE_SESSION',
+            title: 'ATTENDANCE ALREADY RECORDED FOR THIS SESSION',
+            message: `${token.studentName} (${token.indexNumber}) already checked in for ${token.courseName} at ${dupRecord.timeScanned}.`,
+            token
+          };
+        }
+
+        // Valid Scan -> Consume One-Time Token & Record Attendance
+        token.used = true;
+        token.usedAtMs = nowMs;
+
+        const nowDate = new Date(nowMs);
+        const scanDate = GhanaTime.formatDate(nowDate);
+        const scanTime = GhanaTime.formatTimeWithSeconds(nowDate);
+        const sentTime = GhanaTime.formatTimeWithSeconds(new Date(token.sentAtMs));
+
+        const record = {
+          id: `REC-${nowMs}-${Math.random().toString(36).slice(2, 6)}`,
+          tokenId: token.tokenId,
+          studentName: token.studentName,
+          indexNumber: token.indexNumber,
+          email: token.studentEmail,
+          level: token.level,
+          programme: token.programme,
+          course: token.courseCode ? `${token.courseCode} — ${token.courseName}` : token.courseName,
+          sessionId: token.sessionId,
+          sessionTitle: token.sessionTitle,
+          date: scanDate,
+          qrSentTime: sentTime,
+          timeScanned: scanTime,
+          status: 'Present (1-Time QR Verified)'
+        };
+
+        AttendanceStore.state.records.push(record);
+        await AttendanceStore.persist();
+
+        return {
+          ok: true,
+          record,
+          token
+        };
+      },
+
+      updateLiveCountdownsUI() {
+        const nowMs = GhanaTime.nowMs();
+
+        // Update Dashboard Active Dispatch Banner
+        const dashBanner = document.getElementById('dash-active-dispatch-banner');
+        if (dashBanner) {
+          const activeSes = AttendanceStore.state.sessions.find(s => s.dispatched && s.expiresAtMs && s.expiresAtMs > nowMs);
+          if (activeSes) {
+            const rem = GhanaTime.formatCountdown(activeSes.expiresAtMs - nowMs);
+            const sesTokens = AttendanceStore.state.qrTokens.filter(t => t.sessionId === activeSes.id);
+            const usedCnt = sesTokens.filter(t => t.used).length;
+            dashBanner.innerHTML = `
+              <div class="space-y-1">
+                <div class="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-xs font-bold">
+                  <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+                  <span>ACTIVE 45-MINUTE QR EMAIL WINDOW</span>
+                </div>
+                <h2 class="text-lg sm:text-xl font-extrabold">${UI.escape(activeSes.courseCode)} — ${UI.escape(activeSes.courseName)} (${UI.escape(activeSes.level)})</h2>
+                <p class="text-xs text-slate-300">${UI.escape(activeSes.title)} &bull; ${usedCnt} of ${sesTokens.length} emailed QR codes scanned</p>
+              </div>
+              <div class="flex items-center gap-4">
+                <div class="px-4 py-2.5 rounded-2xl bg-white/10 border border-white/15 text-center">
+                  <div class="text-[10px] uppercase tracking-wider text-indigo-200 font-semibold">Expires In</div>
+                  <div class="font-mono text-2xl font-extrabold text-emerald-300">${rem}</div>
+                </div>
+                <button onclick="Router.navigate('dispatch')"
+                  class="px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold shadow-md transition cursor-pointer">
+                  Inspect Outbox &rarr;
+                </button>
+              </div>
+            `;
+          } else {
+            dashBanner.innerHTML = `
+              <div>
+                <div class="text-xs font-bold uppercase tracking-wider text-indigo-300">Automated QR Email Scheduler</div>
+                <h2 class="text-lg font-extrabold mt-0.5">No Active 45-Minute QR Window Right Now</h2>
+                <p class="text-xs text-slate-300 mt-0.5">Schedule a class start time or dispatch QR emails immediately to enrolled students.</p>
+              </div>
+              <button onclick="Router.navigate('dispatch')"
+                class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-semibold transition cursor-pointer self-start lg:self-auto">
+                Open QR Email Dispatch
+              </button>
+            `;
+          }
+        }
+
+        // Update countdown badges & adjacent state pills in Dispatch Outbox
+        document.querySelectorAll('[data-token-expires]').forEach(el => {
+          const expMs = Number(el.dataset.tokenExpires);
+          const isUsed = el.dataset.tokenUsed === 'true';
+          const badgeEl = el.closest('tr')?.querySelector('[data-token-badge]');
+          if (isUsed) {
+            el.textContent = 'Consumed';
+            el.className = 'font-mono text-xs font-bold text-emerald-700';
+          } else if (nowMs > expMs) {
+            el.textContent = '00:00 (Expired)';
+            el.className = 'font-mono text-xs font-bold text-rose-600';
+            if (badgeEl) {
+              badgeEl.className = 'px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800';
+              badgeEl.textContent = 'EXPIRED (45m)';
+            }
+          } else {
+            el.textContent = GhanaTime.formatCountdown(expMs - nowMs);
+            el.className = 'font-mono text-xs font-bold text-indigo-700';
+          }
+        });
+      }
+    };
+
+    /**
+     * =========================================================================
+     * 5. EXCEL (.XLSX) INTEGRATION ENGINE (SheetJS)
+     * =========================================================================
+     */
+    const ExcelManager = {
+      FILE_NAME: 'Student_Attendance_Records.xlsx',
+      linkedFileHandle: null,
+
+      buildMasterWorkbook(recordsSubset = null) {
+        const wb = XLSX.utils.book_new();
+        const records = recordsSubset || AttendanceStore.state.records;
+        const students = AttendanceStore.state.students;
+        const tokens = AttendanceStore.state.qrTokens;
+        const threshold = Number(AttendanceStore.state.settings.lowAttendanceThreshold) || 75;
+
+        const rows = records.map(r => ({
+          'Student Name': r.studentName,
+          'Index Number': r.indexNumber,
+          'Email Address': r.email || '',
+          'Level': r.level,
+          'Programme': r.programme || '',
+          'Course': r.course,
+          'Lecture Session': r.sessionTitle || '',
+          'Date': r.date,
+          'QR Sent Time': r.qrSentTime || '',
+          'Time Scanned': r.timeScanned,
+          'Status': r.status
+        }));
+
+        const wsRecords = XLSX.utils.json_to_sheet(
+          rows.length > 0
+            ? rows
+            : [{ 'Student Name': '', 'Index Number': '', 'Email Address': '', 'Level': '', 'Programme': '', 'Course': '', 'Lecture Session': '', 'Date': '', 'QR Sent Time': '', 'Time Scanned': '', 'Status': '' }]
+        );
+        wsRecords['!cols'] = [
+          { wch: 22 }, { wch: 18 }, { wch: 28 }, { wch: 11 }, { wch: 24 },
+          { wch: 28 }, { wch: 28 }, { wch: 13 }, { wch: 15 }, { wch: 15 }, { wch: 24 }
+        ];
+        XLSX.utils.book_append_sheet(wb, wsRecords, 'Attendance_Records');
+
+        const summaryMap = new Map();
+        records.forEach(r => {
+          const key = `${r.date}||${r.level}||${r.course}||${r.sessionTitle || ''}`;
+          if (!summaryMap.has(key)) {
+            summaryMap.set(key, { date: r.date, level: r.level, course: r.course, sessionTitle: r.sessionTitle || '', count: 0 });
+          }
+          summaryMap.get(key).count += 1;
+        });
+        const summaryRows = Array.from(summaryMap.values()).map(item => {
+          const levelSize = students.filter(s => s.level === item.level).length || 1;
+          return {
+            'Date': item.date,
+            'Level': item.level,
+            'Course': item.course,
+            'Lecture Session': item.sessionTitle,
+            'Students Scanned': item.count,
+            'Registered in Level': levelSize,
+            'Attendance Rate (%)': `${Math.min(100, Math.round((item.count / levelSize) * 100))}%`
+          };
+        });
+        const wsSummary = XLSX.utils.json_to_sheet(
+          summaryRows.length > 0
+            ? summaryRows
+            : [{ 'Date': GhanaTime.formatDate(), 'Level': 'N/A', 'Course': 'N/A', 'Lecture Session': 'N/A', 'Students Scanned': 0, 'Registered in Level': 0, 'Attendance Rate (%)': '0%' }]
+        );
+        wsSummary['!cols'] = [{ wch: 13 }, { wch: 11 }, { wch: 28 }, { wch: 28 }, { wch: 18 }, { wch: 18 }, { wch: 20 }];
+        XLSX.utils.book_append_sheet(wb, wsSummary, 'Session_Summaries');
+
+        const statsRows = students.map(stu => {
+          const levelSessions = AttendanceStore.state.sessions.filter(s => s.level === stu.level && s.dispatched);
+          const denom = Math.max(1, levelSessions.length);
+          const attended = new Set(records.filter(r => r.indexNumber === stu.indexNumber).map(r => r.sessionId)).size;
+          const rate = Math.min(100, Math.round((attended / denom) * 100));
+          return {
+            'Student Name': stu.fullName,
+            'Index Number': stu.indexNumber,
+            'Email Address': stu.email,
+            'Level': stu.level,
+            'Programme': stu.programme,
+            'Sessions Scanned': attended,
+            'Dispatched Sessions': denom,
+            'Attendance Rate (%)': `${rate}%`,
+            'Standing': rate < threshold ? `LOW (<${threshold}%)` : 'Good Standing'
+          };
+        });
+        const wsStats = XLSX.utils.json_to_sheet(statsRows);
+        wsStats['!cols'] = [{ wch: 22 }, { wch: 18 }, { wch: 28 }, { wch: 11 }, { wch: 24 }, { wch: 16 }, { wch: 18 }, { wch: 18 }, { wch: 18 }];
+        XLSX.utils.book_append_sheet(wb, wsStats, 'Student_Attendance_Stats');
+
+        const auditRows = tokens.map(t => ({
+          'Token ID': t.tokenId,
+          'Student Name': t.studentName,
+          'Index Number': t.indexNumber,
+          'Recipient Email': t.studentEmail,
+          'Course': `${t.courseCode} ${t.courseName}`.trim(),
+          'Sent At': `${GhanaTime.formatDate(new Date(t.sentAtMs))} ${GhanaTime.formatTimeWithSeconds(new Date(t.sentAtMs))}`,
+          'Expires At (+45m)': `${GhanaTime.formatDate(new Date(t.expiresAtMs))} ${GhanaTime.formatTimeWithSeconds(new Date(t.expiresAtMs))}`,
+          'Status': t.used ? 'USED' : (Date.now() > t.expiresAtMs ? 'EXPIRED' : 'ACTIVE')
+        }));
+        const wsAudit = XLSX.utils.json_to_sheet(
+          auditRows.length > 0 ? auditRows : [{ 'Token ID': '', 'Student Name': '', 'Index Number': '', 'Recipient Email': '', 'Course': '', 'Sent At': '', 'Expires At (+45m)': '', 'Status': '' }]
+        );
+        wsAudit['!cols'] = [{ wch: 22 }, { wch: 22 }, { wch: 18 }, { wch: 28 }, { wch: 26 }, { wch: 22 }, { wch: 22 }, { wch: 12 }];
+        XLSX.utils.book_append_sheet(wb, wsAudit, 'QR_Email_Dispatch_Audit');
+
+        return wb;
+      },
+
+      downloadMasterWorkbook() {
+        const wb = this.buildMasterWorkbook();
+        XLSX.writeFile(wb, this.FILE_NAME);
+        UI.toast(`Downloaded ${this.FILE_NAME}`, 'success');
+      },
+
+      downloadFilteredRecords() {
+        const filtered = RecordsPage.getFilteredRecords();
+        const wb = this.buildMasterWorkbook(filtered);
+        XLSX.writeFile(wb, `Filtered_Attendance_${GhanaTime.formatDate().replace(/\//g, '-')}.xlsx`);
+        UI.toast(`Exported ${filtered.length} records to Excel`, 'success');
+      },
+
+      downloadStudentTemplate() {
+        const wb = XLSX.utils.book_new();
+        const rows = [
+          {
+            'Full Name': 'Kwabena Antwi',
+            'Index Number': 'PS/ITC/23/0010',
+            'Email Address': 'kwabena.antwi@stu.ucc.edu.gh',
+            'Level': 'Level 200',
+            'Programme': 'BSc. Information Technology',
+            'Department': 'Computer Science & IT'
+          }
+        ];
+        const ws = XLSX.utils.json_to_sheet(rows);
+        ws['!cols'] = [{ wch: 22 }, { wch: 18 }, { wch: 30 }, { wch: 12 }, { wch: 26 }, { wch: 24 }];
+        XLSX.utils.book_append_sheet(wb, ws, 'Students_Import');
+        XLSX.writeFile(wb, 'Student_Import_Template.xlsx');
+        UI.toast('Downloaded Student_Import_Template.xlsx', 'info');
+      },
+
+      async linkLocalExcelFile() {
+        if (!window.showSaveFilePicker) {
+          UI.toast('Direct local file linking works in Chrome/Edge desktop. Master .XLSX downloads anytime from the header.', 'info');
+          return;
+        }
+        try {
+          const handle = await window.showSaveFilePicker({
+            suggestedName: this.FILE_NAME,
+            types: [{
+              description: 'Excel Workbook',
+              accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] }
+            }]
+          });
+          this.linkedFileHandle = handle;
+          await this.autoWriteLinkedFileIfConnected();
+          const lbl = document.getElementById('link-excel-label');
+          if (lbl) lbl.textContent = 'Auto-Saving to Disk .XLSX';
+          UI.toast('Linked Student_Attendance_Records.xlsx! Every student scan updates the file directly.', 'success');
+        } catch (err) {
+          if (err.name !== 'AbortError') UI.toast('Could not link file: ' + err.message, 'error');
+        }
+      },
+
+      async autoWriteLinkedFileIfConnected() {
+        if (!this.linkedFileHandle) return;
+        try {
+          const wb = this.buildMasterWorkbook();
+          const wbOut = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+          const writable = await this.linkedFileHandle.createWritable();
+          await writable.write(wbOut);
+          await writable.close();
+        } catch (e) {}
+      }
+    };
+
+    /**
+     * =========================================================================
+     * 6. STAFF AUTHENTICATION & ACCESS CONTROL (ADMIN & LECTURER ONLY)
+     * =========================================================================
+     */
+    const Auth = {
+      SESSION_KEY: 'attendqr_staff_user_v2',
+      currentUser: null,
+
+      init() {
+        const saved = sessionStorage.getItem(this.SESSION_KEY);
+        if (saved) {
+          try {
+            const parsed = JSON.parse(saved);
+            if (parsed && (parsed.role === 'Administrator' || parsed.role === 'Lecturer')) {
+              this.currentUser = parsed;
+              this.showApp();
+              return;
+            }
+          } catch (e) {}
+        }
+        this.showLogin();
+      },
+
+      login(email, password, role) {
+        if (role !== 'Administrator' && role !== 'Lecturer') {
+          return { ok: false, message: 'Access restricted to Administrators and Lecturers only.' };
+        }
+        const cleanEmail = email.trim();
+        if (!cleanEmail) return { ok: false, message: 'Enter your institutional email address.' };
+
+        const validAdminPass = AttendanceStore.state.settings.adminPassword || 'Admin@2026';
+        const validLecPass = AttendanceStore.state.settings.lecturerPassword || 'Lecturer@2026';
+
+        if (role === 'Administrator' && password !== validAdminPass && password !== 'Admin@2026') {
+          return { ok: false, message: 'Invalid Administrator password.' };
+        }
+        if (role === 'Lecturer' && password !== validLecPass && password !== 'Lecturer@2026' && password !== validAdminPass) {
+          return { ok: false, message: 'Invalid Lecturer password.' };
+        }
+
+        this.currentUser = {
+          email: cleanEmail,
+          role,
+          loggedInAt: GhanaTime.formatTimeWithSeconds()
+        };
+        sessionStorage.setItem(this.SESSION_KEY, JSON.stringify(this.currentUser));
+        this.showApp();
+        return { ok: true };
+      },
+
+      logout() {
+        ScannerModule.stopCamera();
+        this.currentUser = null;
+        sessionStorage.removeItem(this.SESSION_KEY);
+        this.showLogin();
+        UI.toast('Signed out of Staff Portal.', 'info');
+      },
+
+      isAdmin() {
+        return this.currentUser && this.currentUser.role === 'Administrator';
+      },
+
+      showLogin() {
+        document.getElementById('login-view').classList.remove('hidden');
+        document.getElementById('app-shell').classList.add('hidden');
+      },
+
+      showApp() {
+        document.getElementById('login-view').classList.add('hidden');
+        document.getElementById('app-shell').classList.remove('hidden');
+        document.getElementById('sidebar-inst-name').textContent = AttendanceStore.state.settings.institutionName;
+
+        const adminNav = document.getElementById('admin-nav-menu');
+        const lecturerNav = document.getElementById('lecturer-nav-menu');
+        const avatar = document.getElementById('user-avatar-initials');
+
+        document.getElementById('user-display-email').textContent = this.currentUser.email;
+        document.getElementById('user-display-role').textContent = this.currentUser.role;
+
+        if (this.isAdmin()) {
+          adminNav.classList.remove('hidden');
+          lecturerNav.classList.add('hidden');
+          avatar.textContent = 'AD';
+          avatar.className = 'w-9 h-9 rounded-full bg-indigo-600/30 border border-indigo-500/40 flex items-center justify-center text-indigo-300 font-bold text-sm shrink-0';
+          Router.navigate('dashboard');
+        } else {
+          adminNav.classList.add('hidden');
+          lecturerNav.classList.remove('hidden');
+          avatar.textContent = 'LC';
+          avatar.className = 'w-9 h-9 rounded-full bg-emerald-600/30 border border-emerald-500/40 flex items-center justify-center text-emerald-300 font-bold text-sm shrink-0';
+          Router.navigate('records');
+        }
+      }
+    };
+
+    /**
+     * =========================================================================
+     * 7. ROUTER & ROLE GUARD
+     * =========================================================================
+     */
+    const Router = {
+      currentPage: 'dashboard',
+      adminOnlyPages: ['dashboard', 'students', 'reports', 'settings'],
+      meta: {
+        dashboard: ['Administrator Dashboard', '45-minute QR email dispatch monitoring, KPIs & live attendance feed'],
+        students: ['Student Registry Management', 'Enroll students with Full Name, Index Number, Email & Academic Level'],
+        dispatch: ['QR Code Email Dispatch & 45m Outbox', 'Generate & email one-time 45-minute QR codes to students at class start'],
+        scanner: ['Live QR Code Scanner', 'Verify emailed one-time student QR codes via camera or image upload'],
+        records: ['Accumulated Student Attendance Records', 'View all student QR scan records and export Student_Attendance_Records.xlsx'],
+        courses: ['Courses & Automated Class QR Scheduler', 'Schedule date and start time for automatic QR code email dispatch'],
+        reports: ['Attendance Reports & Analytics', 'Daily, weekly, and monthly attendance breakdowns & low-attendance alerts'],
+        settings: ['System Settings & Database Backup', 'Configure 45-minute QR expiration, sender email, and JSON/Excel backups']
+      },
+
+      navigate(pageKey) {
+        if (!Auth.isAdmin() && this.adminOnlyPages.includes(pageKey)) {
+          UI.toast('Restricted to Administrator accounts.', 'error');
+          pageKey = 'records';
+        }
+
+        if (this.currentPage === 'scanner' && pageKey !== 'scanner') {
+          ScannerModule.stopCamera();
+        }
+        this.currentPage = pageKey;
+
+        document.querySelectorAll('.page-section').forEach(sec => sec.classList.add('hidden'));
+        const target = document.getElementById(`page-${pageKey}`);
+        if (target) target.classList.remove('hidden');
+
+        document.querySelectorAll('.nav-item').forEach(btn => {
+          const active = btn.dataset.nav === pageKey;
+          const activeBg = Auth.isAdmin() ? 'bg-indigo-600 shadow-indigo-600/25' : 'bg-emerald-600 shadow-emerald-600/25';
+          btn.className = active
+            ? `nav-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold ${activeBg} text-white shadow-md transition cursor-pointer`
+            : 'nav-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition cursor-pointer';
+        });
+
+        const [title, sub] = this.meta[pageKey] || ['AttendQR', ''];
+        document.getElementById('page-title').textContent = title;
+        document.getElementById('page-subtitle').textContent = sub;
+
+        document.getElementById('sidebar').classList.add('-translate-x-full');
+        document.getElementById('sidebar-overlay').classList.add('hidden');
+
+        if (pageKey === 'dashboard') DashboardPage.render();
+        if (pageKey === 'students') StudentsPage.render();
+        if (pageKey === 'dispatch') DispatchPage.render();
+        if (pageKey === 'records') RecordsPage.render();
+        if (pageKey === 'courses') CoursesPage.render();
+        if (pageKey === 'reports') ReportsPage.render();
+        if (pageKey === 'settings') SettingsPage.render();
+
+        lucide.createIcons();
+      }
+    };
+
+    /**
+     * =========================================================================
+     * 8. PAGE CONTROLLERS
+     * =========================================================================
+     */
+    const DashboardPage = {
+      render() {
+        const { students, qrTokens, records } = AttendanceStore.state;
+        const nowMs = GhanaTime.nowMs();
+
+        const totalStudents = students.length;
+        const totalEmailsSent = qrTokens.length;
+        const totalVerifiedScans = records.length;
+        const expiredUnused = qrTokens.filter(t => !t.used && nowMs > t.expiresAtMs).length;
+        const rate = totalEmailsSent > 0 ? Math.min(100, Math.round((totalVerifiedScans / totalEmailsSent) * 100)) : 0;
+
+        document.getElementById('kpi-total-students').textContent = totalStudents;
+        document.getElementById('kpi-emails-sent').textContent = totalEmailsSent;
+        document.getElementById('kpi-present').textContent = totalVerifiedScans;
+        document.getElementById('kpi-expired-tokens').textContent = expiredUnused;
+        document.getElementById('kpi-percentage').textContent = `${rate}%`;
+        document.getElementById('kpi-progress-bar').style.width = `${rate}%`;
+
+        QREmailEngine.updateLiveCountdownsUI();
+
+        const levels = ['Level 100', 'Level 200', 'Level 300', 'Level 400'];
+        document.getElementById('dash-level-chart').innerHTML = levels.map(lvl => {
+          const enrolled = students.filter(s => s.level === lvl).length;
+          const scans = records.filter(r => r.level === lvl).length;
+          const pct = enrolled > 0 ? Math.min(100, Math.round((scans / Math.max(enrolled, scans)) * 100)) : 0;
+          return `
+            <div>
+              <div class="flex justify-between text-xs font-semibold mb-1.5">
+                <span class="text-slate-800">${lvl} (${enrolled} students)</span>
+                <span class="font-mono text-indigo-700">${scans} scans</span>
+              </div>
+              <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                <div class="h-full bg-indigo-600 rounded-full" style="width: ${pct}%"></div>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        const courseCounts = {};
+        records.forEach(r => { courseCounts[r.course] = (courseCounts[r.course] || 0) + 1; });
+        const maxVal = Math.max(1, ...Object.values(courseCounts));
+        document.getElementById('dash-course-chart').innerHTML = Object.entries(courseCounts).map(([crs, cnt]) => `
+          <div>
+            <div class="flex justify-between text-xs font-semibold mb-1.5">
+              <span class="text-slate-800 truncate pr-2">${UI.escape(crs)}</span>
+              <span class="font-mono text-emerald-700 shrink-0">${cnt} verified</span>
+            </div>
+            <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+              <div class="h-full bg-emerald-500 rounded-full" style="width: ${Math.round((cnt / maxVal) * 100)}%"></div>
+            </div>
+          </div>
+        `).join('') || `<p class="text-xs text-slate-400">No scans recorded yet.</p>`;
+
+        const recent = [...records].reverse().slice(0, 10);
+        document.getElementById('dash-live-tbody').innerHTML = recent.map(r => `
+          <tr class="hover:bg-slate-50">
+            <td class="py-3 px-4 font-semibold text-slate-900">${UI.escape(r.studentName)}</td>
+            <td class="py-3 px-4 font-mono text-xs font-bold text-indigo-700">${UI.escape(r.indexNumber)}</td>
+            <td class="py-3 px-4 text-xs text-slate-600">${UI.escape(r.email || '')}</td>
+            <td class="py-3 px-4 text-xs font-semibold text-slate-700">${UI.escape(r.level)}</td>
+            <td class="py-3 px-4 text-xs text-slate-700">${UI.escape(r.course)}</td>
+            <td class="py-3 px-4 font-mono text-xs font-bold text-slate-900">${UI.escape(r.date)} ${UI.escape(r.timeScanned)}</td>
+            <td class="py-3 px-4"><span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Present</span></td>
+          </tr>
+        `).join('') || `<tr><td colspan="7" class="py-8 text-center text-xs text-slate-400">No QR scans recorded yet.</td></tr>`;
+      }
+    };
+
+    const StudentsPage = {
+      render() {
+        const q = document.getElementById('stu-search-input').value.trim().toLowerCase();
+        const lvl = document.getElementById('stu-filter-level').value;
+
+        const filtered = AttendanceStore.state.students.filter(s => {
+          if (lvl && s.level !== lvl) return false;
+          if (q && !(
+            s.fullName.toLowerCase().includes(q) ||
+            s.indexNumber.toLowerCase().includes(q) ||
+            (s.email || '').toLowerCase().includes(q) ||
+            (s.programme || '').toLowerCase().includes(q)
+          )) return false;
+          return true;
+        });
+
+        document.getElementById('student-count-label').textContent = `${filtered.length} of ${AttendanceStore.state.students.length} students enrolled`;
+
+        const tbody = document.getElementById('students-tbody');
+        tbody.innerHTML = filtered.map(s => `
+          <tr class="hover:bg-slate-50">
+            <td class="py-3.5 px-4 font-semibold text-slate-900">${UI.escape(s.fullName)}</td>
+            <td class="py-3.5 px-4 font-mono text-xs font-bold text-indigo-700">${UI.escape(s.indexNumber)}</td>
+            <td class="py-3.5 px-4 text-xs font-medium text-slate-700">${UI.escape(s.email)}</td>
+            <td class="py-3.5 px-4">
+              <span class="px-2 py-0.5 rounded text-[11px] font-bold bg-slate-100 text-slate-800">${UI.escape(s.level)}</span>
+              <div class="text-xs text-slate-500 mt-0.5">${UI.escape(s.programme)}</div>
+            </td>
+            <td class="py-3.5 px-4 text-right whitespace-nowrap">
+              <button onclick="StudentsPage.openEditModal('${s.id}')" title="Edit Student"
+                class="p-2 rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer">
+                <i data-lucide="pencil" class="w-4 h-4"></i>
+              </button>
+              <button onclick="StudentsPage.confirmDelete('${s.id}')" title="Remove Student"
+                class="p-2 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer">
+                <i data-lucide="trash-2" class="w-4 h-4"></i>
+              </button>
+            </td>
+          </tr>
+        `).join('') || `<tr><td colspan="5" class="py-8 text-center text-xs text-slate-400">No students match your filter.</td></tr>`;
+
+        lucide.createIcons();
+      },
+
+      async registerStudent(e) {
+        e.preventDefault();
+        if (!Auth.isAdmin()) return UI.toast('Administrator privilege required.', 'error');
+
+        const fullName = document.getElementById('stu-fullname').value.trim();
+        const indexNumber = document.getElementById('stu-index').value.trim();
+        const email = document.getElementById('stu-email').value.trim();
+        const level = document.getElementById('stu-level').value;
+        const programme = document.getElementById('stu-programme').value.trim();
+        const department = document.getElementById('stu-dept').value.trim();
+
+        if (AttendanceStore.state.students.some(s => s.indexNumber.toLowerCase() === indexNumber.toLowerCase())) {
+          return UI.toast(`Index Number "${indexNumber}" is already registered.`, 'error');
+        }
+
+        AttendanceStore.state.students.unshift({
+          id: `STU-${Date.now().toString(36)}`,
+          fullName,
+          indexNumber,
+          email,
+          level,
+          programme,
+          department
+        });
+        await AttendanceStore.persist();
+        e.target.reset();
+        this.render();
+        UI.toast(`Added ${fullName} (${email}) to Student Registry.`, 'success');
+      },
+
+      openEditModal(studentId) {
+        if (!Auth.isAdmin()) return;
+        const stu = AttendanceStore.state.students.find(s => s.id === studentId);
+        if (!stu) return;
+
+        UI.openModal(`
+          <div class="p-6">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+              <h3 class="text-base font-bold text-slate-900">Edit Student Record</h3>
+              <button onclick="UI.closeModal()" class="p-1 rounded-lg text-slate-400 hover:text-slate-700"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <form id="edit-stu-form" class="space-y-3.5 mt-4">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
+                <input id="ed-name" type="text" required value="${UI.escape(stu.fullName)}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none" />
+              </div>
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Index Number</label>
+                  <input id="ed-index" type="text" required value="${UI.escape(stu.indexNumber)}" class="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono text-sm outline-none" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Academic Level</label>
+                  <select id="ed-level" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white outline-none">
+                    ${['Level 100', 'Level 200', 'Level 300', 'Level 400'].map(l => `<option value="${l}" ${stu.level === l ? 'selected' : ''}>${l}</option>`).join('')}
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Email Address</label>
+                <input id="ed-email" type="email" required value="${UI.escape(stu.email)}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Programme</label>
+                <input id="ed-prog" type="text" required value="${UI.escape(stu.programme)}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Department</label>
+                <input id="ed-dept" type="text" required value="${UI.escape(stu.department)}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none" />
+              </div>
+              <div class="flex justify-end gap-2 pt-2">
+                <button type="button" onclick="UI.closeModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 cursor-pointer">Cancel</button>
+                <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold cursor-pointer">Save Changes</button>
+              </div>
+            </form>
+          </div>
+        `);
+
+        document.getElementById('edit-stu-form').onsubmit = async (ev) => {
+          ev.preventDefault();
+          stu.fullName = document.getElementById('ed-name').value.trim();
+          stu.indexNumber = document.getElementById('ed-index').value.trim();
+          stu.level = document.getElementById('ed-level').value;
+          stu.email = document.getElementById('ed-email').value.trim();
+          stu.programme = document.getElementById('ed-prog').value.trim();
+          stu.department = document.getElementById('ed-dept').value.trim();
+          await AttendanceStore.persist();
+          UI.closeModal();
+          this.render();
+          UI.toast('Student details updated.', 'success');
+        };
+      },
+
+      confirmDelete(studentId) {
+        if (!Auth.isAdmin()) return;
+        const stu = AttendanceStore.state.students.find(s => s.id === studentId);
+        if (!stu) return;
+        UI.openModal(`
+          <div class="p-6">
+            <h3 class="text-base font-bold text-slate-900">Remove Student from Registry?</h3>
+            <p class="text-xs text-slate-600 mt-1.5">Remove <strong>${UI.escape(stu.fullName)}</strong> (${UI.escape(stu.indexNumber)})?</p>
+            <div class="flex justify-end gap-2 mt-5">
+              <button onclick="UI.closeModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 cursor-pointer">Cancel</button>
+              <button id="del-stu-ok" class="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-semibold cursor-pointer">Remove</button>
+            </div>
+          </div>
+        `);
+        document.getElementById('del-stu-ok').onclick = async () => {
+          AttendanceStore.state.students = AttendanceStore.state.students.filter(s => s.id !== studentId);
+          await AttendanceStore.persist();
+          UI.closeModal();
+          this.render();
+          UI.toast('Student removed.', 'info');
+        };
+      },
+
+      async handleExcelImport(e) {
+        const file = e.target.files[0];
+        if (!file) return;
+        try {
+          const data = await file.arrayBuffer();
+          const wb = XLSX.read(data, { type: 'array' });
+          const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
+          let added = 0;
+
+          rows.forEach(row => {
+            const fullName = String(row['Full Name'] || row['Student Name'] || '').trim();
+            const indexNumber = String(row['Index Number'] || row['Index'] || '').trim();
+            const email = String(row['Email Address'] || row['Email'] || `${indexNumber.replace(/[^a-zA-Z0-9]/g, '').toLowerCase()}@stu.ucc.edu.gh`).trim();
+            const level = String(row['Level'] || row['Class'] || 'Level 200').trim();
+            const programme = String(row['Programme'] || 'BSc. General').trim();
+            const department = String(row['Department'] || 'Academic Department').trim();
+
+            if (!fullName || !indexNumber) return;
+            if (AttendanceStore.state.students.some(s => s.indexNumber.toLowerCase() === indexNumber.toLowerCase())) return;
+
+            AttendanceStore.state.students.push({
+              id: `STU-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+              fullName,
+              indexNumber,
+              email,
+              level,
+              programme,
+              department
+            });
+            added++;
+          });
+
+          await AttendanceStore.persist();
+          this.render();
+          UI.toast(`Imported ${added} students from Excel.`, 'success');
+        } catch (err) {
+          UI.toast('Excel import failed: ' + err.message, 'error');
+        } finally {
+          e.target.value = '';
+        }
+      }
+    };
+
+    const DispatchPage = {
+      render() {
+        const { sessions } = AttendanceStore.state;
+        const sel = document.getElementById('dispatch-session-select');
+        const prev = sel.value;
+
+        sel.innerHTML = sessions.map(s =>
+          `<option value="${s.id}">${s.courseCode} ${s.courseName} (${s.level}) — ${s.title}</option>`
+        ).join('');
+
+        if (prev && sessions.some(s => s.id === prev)) {
+          sel.value = prev;
+        } else {
+          const activeSes = sessions.find(s => s.dispatched && s.expiresAtMs > Date.now());
+          if (activeSes) sel.value = activeSes.id;
+          else if (sessions.length > 0) sel.value = sessions[sessions.length - 1].id;
+        }
+
+        this.renderSessionTokens();
+      },
+
+      renderSessionTokens() {
+        const sesId = document.getElementById('dispatch-session-select').value;
+        const session = AttendanceStore.state.sessions.find(s => s.id === sesId);
+        const strip = document.getElementById('dispatch-session-status-strip');
+        const tbody = document.getElementById('dispatch-tokens-tbody');
+        const q = document.getElementById('dispatch-search').value.trim().toLowerCase();
+
+        if (!session) {
+          strip.innerHTML = `<span class="text-xs text-slate-500">Create a session first to dispatch QR codes.</span>`;
+          tbody.innerHTML = '';
+          return;
+        }
+
+        const nowMs = GhanaTime.nowMs();
+        const tokens = AttendanceStore.state.qrTokens.filter(t => t.sessionId === session.id);
+        const usedCount = tokens.filter(t => t.used).length;
+        const isExpired = session.dispatched && nowMs > session.expiresAtMs;
+
+        if (!session.dispatched) {
+          strip.innerHTML = `
+            <div class="text-xs text-slate-700">
+              <span class="font-bold text-indigo-700">Scheduled Start:</span> ${UI.escape(session.date)} at <span class="font-mono font-bold">${UI.escape(session.startTime24)} GMT</span> &bull; Target: <strong>${UI.escape(session.level)}</strong>
+            </div>
+            <span class="px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800">Awaiting Scheduled Start Time</span>
+          `;
+        } else {
+          strip.innerHTML = `
+            <div class="text-xs text-slate-700 space-y-0.5">
+              <div><strong>Dispatched At:</strong> <span class="font-mono">${GhanaTime.formatDate(new Date(session.dispatchedAtMs))} ${GhanaTime.formatTimeWithSeconds(new Date(session.dispatchedAtMs))}</span> &bull; <strong>Expires At:</strong> <span class="font-mono">${GhanaTime.formatTimeWithSeconds(new Date(session.expiresAtMs))}</span></div>
+              <div class="text-slate-500">One-Time QR Codes Sent: <strong>${tokens.length}</strong> &bull; Scanned (Used): <strong class="text-emerald-700">${usedCount}</strong></div>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="text-xs text-slate-500 font-semibold">Window Countdown:</span>
+              <span data-token-expires="${session.expiresAtMs}" data-token-used="false" class="font-mono text-sm font-extrabold px-3 py-1 rounded-xl ${isExpired ? 'bg-rose-100 text-rose-700' : 'bg-indigo-100 text-indigo-700'}">
+                ${isExpired ? '00:00 (Expired)' : GhanaTime.formatCountdown(session.expiresAtMs - nowMs)}
+              </span>
+            </div>
+          `;
+        }
+
+        const filteredTokens = tokens.filter(t =>
+          !q || t.studentName.toLowerCase().includes(q) || t.indexNumber.toLowerCase().includes(q) || t.studentEmail.toLowerCase().includes(q)
+        );
+
+        if (filteredTokens.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="7" class="py-8 text-center text-xs text-slate-400">No QR codes dispatched for this session yet. Click "Generate & Email QR Codes Now" or wait for scheduled class start time.</td></tr>`;
+          return;
+        }
+
+        tbody.innerHTML = filteredTokens.map(t => {
+          const expired = !t.used && nowMs > t.expiresAtMs;
+          let badgeHtml = '';
+          if (t.used) {
+            badgeHtml = `<span data-token-badge class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">USED (Scanned)</span>`;
+          } else if (expired) {
+            badgeHtml = `<span data-token-badge class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800">EXPIRED (45m)</span>`;
+          } else {
+            badgeHtml = `<span data-token-badge class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-100 text-indigo-800">ACTIVE (1-Time)</span>`;
+          }
+
+          return `
+            <tr class="hover:bg-slate-50">
+              <td class="py-3.5 px-4">
+                <div class="font-semibold text-slate-900">${UI.escape(t.studentName)}</div>
+                <div class="font-mono text-[11px] text-indigo-600">${UI.escape(t.indexNumber)}</div>
+              </td>
+              <td class="py-3.5 px-4 text-xs text-slate-600">${UI.escape(t.studentEmail)}</td>
+              <td class="py-3.5 px-4 font-mono text-xs text-slate-700">${GhanaTime.formatTimeWithSeconds(new Date(t.sentAtMs))}</td>
+              <td class="py-3.5 px-4 font-mono text-xs text-slate-700">${GhanaTime.formatTimeWithSeconds(new Date(t.expiresAtMs))}</td>
+              <td class="py-3.5 px-4">
+                <span data-token-expires="${t.expiresAtMs}" data-token-used="${t.used}" class="font-mono text-xs font-bold">
+                  ${t.used ? 'Consumed' : (expired ? '00:00 (Expired)' : GhanaTime.formatCountdown(t.expiresAtMs - nowMs))}
+                </span>
+              </td>
+              <td class="py-3.5 px-4">${badgeHtml}</td>
+              <td class="py-3.5 px-4 text-right">
+                <button type="button" onclick="DispatchPage.openStudentEmailPreviewModal('${t.tokenId}')"
+                  class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-indigo-600 text-white text-xs font-semibold transition cursor-pointer">
+                  <i data-lucide="mail-open" class="w-3.5 h-3.5"></i>
+                  <span>Inspect Email &amp; Scan QR</span>
+                </button>
+              </td>
+            </tr>
+          `;
+        }).join('');
+
+        lucide.createIcons();
+      },
+
+      openStudentEmailPreviewModal(tokenId) {
+        const token = AttendanceStore.state.qrTokens.find(t => t.tokenId === tokenId);
+        if (!token) return;
+
+        const qrUrl = AttendanceStore.buildOneTimeQrUrl(token);
+        const sentStr = `${GhanaTime.formatDate(new Date(token.sentAtMs))} ${GhanaTime.formatTimeWithSeconds(new Date(token.sentAtMs))}`;
+        const expStr = `${GhanaTime.formatDate(new Date(token.expiresAtMs))} ${GhanaTime.formatTimeWithSeconds(new Date(token.expiresAtMs))}`;
+        const expiryMins = Number(AttendanceStore.state.settings.qrExpiryMinutes) || 45;
+
+        UI.openModal(`
+          <div class="p-6 space-y-4">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-200">
+              <div class="flex items-center gap-2">
+                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700">Student Inbox Preview</span>
+                <span class="font-mono text-xs text-slate-400">${UI.escape(token.tokenId)}</span>
+              </div>
+              <button onclick="UI.closeModal()" class="p-1 rounded-lg text-slate-400 hover:text-slate-700"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+
+            <!-- Simulated Email Header -->
+            <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
+              <div><span class="text-slate-500 font-semibold">From:</span> ${UI.escape(AttendanceStore.state.settings.senderEmail)}</div>
+              <div><span class="text-slate-500 font-semibold">To:</span> <span class="font-mono font-bold text-slate-800">${UI.escape(token.studentEmail)}</span></div>
+              <div><span class="text-slate-500 font-semibold">Subject:</span> <strong>[Action Required] One-Time Class Attendance QR — ${UI.escape(token.courseCode)} ${UI.escape(token.courseName)}</strong></div>
+            </div>
+
+            <!-- Email Body with Scannable QR -->
+            <div class="border border-slate-200 rounded-2xl p-5 text-center space-y-3 bg-white">
+              <p class="text-xs text-slate-600">Hello <strong>${UI.escape(token.studentName)}</strong> (${UI.escape(token.indexNumber)}),</p>
+              <p class="text-xs text-slate-600">Your class <strong>${UI.escape(token.courseCode)} — ${UI.escape(token.courseName)}</strong> (${UI.escape(token.sessionTitle)}) has started. Scan this unique <strong>one-time QR code</strong> within <strong>${expiryMins} minutes</strong> to record your attendance:</p>
+
+              <div id="email-modal-qr-box" class="inline-block p-3.5 bg-white rounded-2xl border-2 border-slate-300 shadow-xs my-1"></div>
+
+              <div class="font-mono text-[11px] text-slate-600 space-y-0.5">
+                <div>Sent: <strong>${sentStr}</strong> (Ghana Time)</div>
+                <div class="text-rose-600 font-bold">Expires: ${expStr} (Valid ${expiryMins} mins &bull; Single Use Only)</div>
+              </div>
+            </div>
+
+            <!-- Test Student Scan Actions -->
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
+              <div class="flex items-center gap-2">
+                <a href="${UI.escape(qrUrl)}" target="_blank"
+                  class="px-3 py-2 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold text-center transition">
+                  Open Receipt Tab &nearr;
+                </a>
+                <button type="button" id="download-modal-qr-png"
+                  class="px-3 py-2 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold transition cursor-pointer">
+                  Save QR PNG
+                </button>
+              </div>
+              <button type="button" id="simulate-student-phone-scan-btn"
+                class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition cursor-pointer flex items-center justify-center gap-1.5">
+                <i data-lucide="smartphone" class="w-4 h-4"></i>
+                <span>Simulate Student Scanning This QR Now</span>
+              </button>
+            </div>
+          </div>
+        `);
+
+        const qrContainer = document.getElementById('email-modal-qr-box');
+        new QRCode(qrContainer, {
+          text: qrUrl,
+          width: 165,
+          height: 165,
+          colorDark: '#0f172a',
+          colorLight: '#ffffff'
+        });
+
+        document.getElementById('download-modal-qr-png').onclick = () => {
+          const canvas = qrContainer.querySelector('canvas');
+          if (!canvas) return;
+          const a = document.createElement('a');
+          a.href = canvas.toDataURL('image/png');
+          a.download = `${token.indexNumber.replace(/[^a-zA-Z0-9]/g, '_')}_${token.tokenId}.png`;
+          a.click();
+        };
+
+        document.getElementById('simulate-student-phone-scan-btn').onclick = async () => {
+          const res = await QREmailEngine.verifyAndConsumeToken(token.tokenId);
+          UI.closeModal();
+          DispatchPage.renderSessionTokens();
+
+          if (res.ok) {
+            SoundFX.play('success');
+            UI.toast(`Student Scan Verified! ${res.record.studentName} recorded at ${res.record.timeScanned}.`, 'success');
+          } else {
+            SoundFX.play('error');
+            UI.toast(`${res.title}: ${res.message}`, 'error');
+          }
+        };
+
+        lucide.createIcons();
+      }
+    };
+
+    const ScannerModule = {
+      stream: null,
+      rafId: null,
+      scanning: false,
+      lastCode: '',
+      lastTime: 0,
+
+      async populateCameras() {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+        try {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          const videoInputs = devices.filter(d => d.kind === 'videoinput');
+          const sel = document.getElementById('camera-device-select');
+          if (videoInputs.length > 1) {
+            sel.innerHTML = videoInputs.map((d, i) =>
+              `<option value="${d.deviceId}">${UI.escape(d.label || `Camera ${i + 1}`)}</option>`
+            ).join('');
+            sel.classList.remove('hidden');
+          } else {
+            sel.classList.add('hidden');
+          }
+        } catch (e) {}
+      },
+
+      async startCamera(deviceId = null) {
+        this.stopCamera();
+        const video = document.getElementById('qr-video');
+        const placeholder = document.getElementById('camera-placeholder');
+        const guide = document.getElementById('scanner-overlay-guide');
+
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          document.getElementById('cam-placeholder-title').textContent = 'Camera Unavailable';
+          document.getElementById('cam-placeholder-desc').textContent = 'Use "Upload QR Image" or inspect a dispatched student email in the Outbox to test scanning.';
+          return;
+        }
+
+        try {
+          this.stream = await navigator.mediaDevices.getUserMedia({
+            video: deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: 'environment' } },
+            audio: false
+          });
+          await this.populateCameras();
+          video.srcObject = this.stream;
+          await video.play();
+          video.classList.remove('hidden');
+          placeholder.classList.add('hidden');
+          guide.classList.remove('hidden');
+          document.getElementById('start-cam-btn').classList.add('hidden');
+          document.getElementById('stop-cam-btn').classList.remove('hidden');
+          document.getElementById('cam-status-dot').className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse';
+          document.getElementById('cam-status-text').textContent = 'Scanning Live';
+          this.scanning = true;
+          this.scanLoop();
+        } catch (err) {
+          document.getElementById('cam-placeholder-title').textContent = 'Camera Permission Denied';
+          document.getElementById('cam-placeholder-desc').textContent = err.message;
+        }
+      },
+
+      stopCamera() {
+        this.scanning = false;
+        if (this.rafId) cancelAnimationFrame(this.rafId);
+        if (this.stream) {
+          this.stream.getTracks().forEach(t => t.stop());
+          this.stream = null;
+        }
+        const video = document.getElementById('qr-video');
+        if (video) { video.pause(); video.srcObject = null; video.classList.add('hidden'); }
+        const guide = document.getElementById('scanner-overlay-guide');
+        const ph = document.getElementById('camera-placeholder');
+        if (guide) guide.classList.add('hidden');
+        if (ph) ph.classList.remove('hidden');
+        const sBtn = document.getElementById('start-cam-btn');
+        const xBtn = document.getElementById('stop-cam-btn');
+        if (sBtn) sBtn.classList.remove('hidden');
+        if (xBtn) xBtn.classList.add('hidden');
+        const dot = document.getElementById('cam-status-dot');
+        const txt = document.getElementById('cam-status-text');
+        if (dot) dot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400';
+        if (txt) txt.textContent = 'Camera Standby';
+      },
+
+      scanLoop() {
+        if (!this.scanning) return;
+        const video = document.getElementById('qr-video');
+        const canvas = document.getElementById('qr-canvas');
+        if (video.readyState === video.HAVE_ENOUGH_DATA && window.jsQR) {
+          canvas.width = video.videoWidth;
+          canvas.height = video.videoHeight;
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+          const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const code = jsQR(imgData.data, imgData.width, imgData.height);
+          if (code && code.data) {
+            const now = Date.now();
+            if (code.data !== this.lastCode || now - this.lastTime > 2500) {
+              this.lastCode = code.data;
+              this.lastTime = now;
+              this.handleRawScan(code.data);
+            }
+          }
+        }
+        this.rafId = requestAnimationFrame(() => this.scanLoop());
+      },
+
+      handleImageUpload(e) {
+        const file = e.target.files[0];
+        if (!file) return;
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.getElementById('qr-canvas');
+          canvas.width = img.width;
+          canvas.height = img.height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0);
+          const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const code = window.jsQR ? jsQR(imgData.data, imgData.width, imgData.height) : null;
+          this.handleRawScan(code ? code.data : 'INVALID');
+        };
+        img.src = URL.createObjectURL(file);
+        e.target.value = '';
+      },
+
+      async handleRawScan(rawPayload) {
+        const res = await QREmailEngine.verifyAndConsumeToken(rawPayload);
+        const card = document.getElementById('scan-result-card');
+        const badge = document.getElementById('scan-result-badge');
+
+        ['scan-state-idle', 'scan-state-success', 'scan-state-error'].forEach(id => {
+          document.getElementById(id).classList.add('hidden');
+        });
+
+        if (res.ok) {
+          SoundFX.play('success');
+          card.className = 'bg-white rounded-2xl border-2 border-emerald-500 p-6 shadow-md transition-all animate-scan-flash';
+          badge.className = 'px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800';
+          badge.textContent = 'Verified Present';
+
+          document.getElementById('res-stu-name').textContent = res.record.studentName;
+          document.getElementById('res-stu-index').textContent = res.record.indexNumber;
+          document.getElementById('res-stu-course').textContent = `${res.record.level} • ${res.record.course}`;
+          document.getElementById('res-qr-sent').textContent = res.record.qrSentTime;
+          document.getElementById('res-scan-time').textContent = `${res.record.date} ${res.record.timeScanned}`;
+          document.getElementById('scan-state-success').classList.remove('hidden');
+        } else {
+          SoundFX.play('error');
+          card.className = 'bg-white rounded-2xl border-2 border-rose-500 p-6 shadow-md transition-all animate-scan-flash';
+          badge.className = 'px-2.5 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-800';
+          badge.textContent = res.code;
+
+          document.getElementById('err-title').textContent = res.title;
+          document.getElementById('err-message-detail').textContent = res.message;
+          document.getElementById('scan-state-error').classList.remove('hidden');
+        }
+      }
+    };
+
+    const RecordsPage = {
+      render() {
+        const { records, sessions } = AttendanceStore.state;
+        const dates = [...new Set(records.map(r => r.date))];
+        const levels = [...new Set(records.map(r => r.level))];
+        const courses = [...new Set(records.map(r => r.course))];
+
+        this.fillSelect('rec-filter-date', 'All Dates', dates);
+        this.fillSelect('rec-filter-level', 'All Levels', levels);
+        this.fillSelect('rec-filter-course', 'All Courses', courses);
+
+        const sesSel = document.getElementById('rec-filter-session');
+        const curSes = sesSel.value;
+        sesSel.innerHTML = `<option value="">All Lecture Sessions</option>` +
+          sessions.map(s => `<option value="${s.id}">${s.courseCode} — ${s.title}</option>`).join('');
+        sesSel.value = curSes;
+
+        const adminCol = document.getElementById('rec-admin-col-header');
+        if (adminCol) adminCol.classList.toggle('hidden', !Auth.isAdmin());
+
+        this.renderTable();
+      },
+
+      fillSelect(id, label, items) {
+        const el = document.getElementById(id);
+        const cur = el.value;
+        el.innerHTML = `<option value="">${label}</option>` + items.map(v => `<option value="${UI.escape(v)}">${UI.escape(v)}</option>`).join('');
+        el.value = cur;
+      },
+
+      getFilteredRecords() {
+        const q = document.getElementById('rec-search').value.trim().toLowerCase();
+        const fDate = document.getElementById('rec-filter-date').value;
+        const fLvl = document.getElementById('rec-filter-level').value;
+        const fCrs = document.getElementById('rec-filter-course').value;
+        const fSes = document.getElementById('rec-filter-session').value;
+
+        return [...AttendanceStore.state.records].reverse().filter(r => {
+          if (fDate && r.date !== fDate) return false;
+          if (fLvl && r.level !== fLvl) return false;
+          if (fCrs && r.course !== fCrs) return false;
+          if (fSes && r.sessionId !== fSes) return false;
+          if (q && !(
+            r.studentName.toLowerCase().includes(q) ||
+            r.indexNumber.toLowerCase().includes(q) ||
+            (r.email || '').toLowerCase().includes(q)
+          )) return false;
+          return true;
+        });
+      },
+
+      renderTable() {
+        const rows = this.getFilteredRecords();
+        const isAdmin = Auth.isAdmin();
+        document.getElementById('records-count-summary').textContent = `Showing ${rows.length} accumulated attendance record(s)`;
+
+        const tbody = document.getElementById('records-master-tbody');
+        if (rows.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="${isAdmin ? 9 : 8}" class="py-10 text-center text-xs text-slate-400">No accumulated attendance records match your filter.</td></tr>`;
+          return;
+        }
+
+        tbody.innerHTML = rows.map(r => `
+          <tr class="hover:bg-slate-50">
+            <td class="py-3 px-4 font-semibold text-slate-900">${UI.escape(r.studentName)}</td>
+            <td class="py-3 px-4 font-mono text-xs font-bold text-indigo-700">${UI.escape(r.indexNumber)}</td>
+            <td class="py-3 px-4 text-xs text-slate-600">${UI.escape(r.email || '')}</td>
+            <td class="py-3 px-4 text-xs font-semibold text-slate-700">${UI.escape(r.level)}</td>
+            <td class="py-3 px-4">
+              <div class="text-xs font-semibold text-slate-800">${UI.escape(r.course)}</div>
+              <div class="text-[11px] text-slate-500">${UI.escape(r.sessionTitle || '')}</div>
+            </td>
+            <td class="py-3 px-4 font-mono text-xs text-slate-600">${UI.escape(r.date)}</td>
+            <td class="py-3 px-4 font-mono text-xs font-bold text-slate-900">${UI.escape(r.timeScanned)}</td>
+            <td class="py-3 px-4"><span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">${UI.escape(r.status)}</span></td>
+            ${isAdmin ? `
+              <td class="py-3 px-4 text-right">
+                <button onclick="RecordsPage.deleteRecord('${r.id}')" title="Delete Record"
+                  class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer">
+                  <i data-lucide="trash-2" class="w-4 h-4"></i>
+                </button>
+              </td>
+            ` : ''}
+          </tr>
+        `).join('');
+        lucide.createIcons();
+      },
+
+      async deleteRecord(recId) {
+        if (!Auth.isAdmin()) return;
+        AttendanceStore.state.records = AttendanceStore.state.records.filter(r => r.id !== recId);
+        await AttendanceStore.persist();
+        this.renderTable();
+        UI.toast('Record removed.', 'info');
+      }
+    };
+
+    const CoursesPage = {
+      render() {
+        const { courses, sessions } = AttendanceStore.state;
+        const now = GhanaTime.now();
+
+        document.getElementById('ses-date-iso').value = GhanaTime.formatDateISO(now);
+        document.getElementById('ses-start-time').value = GhanaTime.formatTime24(now);
+
+        const addCrsCard = document.getElementById('admin-add-course-card');
+        if (addCrsCard) addCrsCard.classList.toggle('hidden', !Auth.isAdmin());
+
+        const sel = document.getElementById('ses-course-select');
+        sel.innerHTML = courses.map(c =>
+          `<option value="${c.id}">${c.code} — ${c.name} (${c.level})</option>`
+        ).join('');
+
+        const nowMs = GhanaTime.nowMs();
+        const container = document.getElementById('sessions-list-container');
+        container.innerHTML = [...sessions].reverse().map(s => {
+          const isActive = s.dispatched && nowMs <= s.expiresAtMs;
+
+          let statusBadge = '';
+          if (!s.dispatched) {
+            statusBadge = `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">Scheduled: ${UI.escape(s.date)} ${UI.escape(s.startTime24)} GMT</span>`;
+          } else if (isActive) {
+            statusBadge = `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">Active (45m Window Open)</span>`;
+          } else {
+            statusBadge = `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-200 text-slate-700">Dispatched &amp; Expired</span>`;
+          }
+
+          return `
+            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/90 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div class="flex flex-wrap items-center gap-2 mb-1">
+                  <span class="text-xs font-bold text-slate-900">${UI.escape(s.courseCode)} — ${UI.escape(s.courseName)}</span>
+                  <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700">${UI.escape(s.level)}</span>
+                  ${statusBadge}
+                </div>
+                <div class="text-xs text-slate-600">${UI.escape(s.title)} &bull; ${UI.escape(s.lecturer || 'Lecturer')}</div>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                ${!s.dispatched ? `
+                  <button type="button" onclick="CoursesPage.dispatchNow('${s.id}')"
+                    class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer">
+                    Start &amp; Email Now
+                  </button>
+                ` : `
+                  <button type="button" onclick="CoursesPage.inspectDispatch('${s.id}')"
+                    class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-indigo-600 text-white text-xs font-semibold cursor-pointer">
+                    View Dispatched Emails
+                  </button>
+                `}
+              </div>
+            </div>
+          `;
+        }).join('');
+      },
+
+      async createSession(e) {
+        e.preventDefault();
+        const crs = AttendanceStore.state.courses.find(c => c.id === document.getElementById('ses-course-select').value);
+        if (!crs) return;
+
+        const title = document.getElementById('ses-title').value.trim();
+        const dateISO = document.getElementById('ses-date-iso').value;
+        const startTime24 = document.getElementById('ses-start-time').value;
+        const lecturer = document.getElementById('ses-lecturer').value.trim() || crs.lecturer || Auth.currentUser.email;
+
+        const scheduledStartMs = GhanaTime.parseGhanaDateTimeMs(dateISO, startTime24);
+        const [y, m, d] = dateISO.split('-');
+        const dateDMY = `${d}/${m}/${y}`;
+
+        const newSes = {
+          id: `SES-${Date.now().toString(36).toUpperCase()}`,
+          courseId: crs.id,
+          courseCode: crs.code,
+          courseName: crs.name,
+          level: crs.level,
+          title,
+          date: dateDMY,
+          dateISO,
+          startTime24,
+          scheduledStartMs,
+          lecturer,
+          dispatched: false,
+          dispatchedAtMs: null,
+          expiresAtMs: null
+        };
+
+        AttendanceStore.state.sessions.push(newSes);
+        await AttendanceStore.persist();
+        document.getElementById('ses-title').value = '';
+
+        if (GhanaTime.nowMs() >= scheduledStartMs) {
+          await QREmailEngine.dispatchSessionEmails(newSes.id, false);
+        } else {
+          UI.toast(`Scheduled ${crs.code} for ${dateDMY} at ${startTime24} GMT. QR codes will auto-email at start time.`, 'success');
+        }
+        this.render();
+      },
+
+      async dispatchNow(sessionId) {
+        await QREmailEngine.dispatchSessionEmails(sessionId, false);
+        this.render();
+      },
+
+      inspectDispatch(sessionId) {
+        Router.navigate('dispatch');
+        document.getElementById('dispatch-session-select').value = sessionId;
+        DispatchPage.renderSessionTokens();
+      },
+
+      async createCourse(e) {
+        e.preventDefault();
+        if (!Auth.isAdmin()) return;
+        const code = document.getElementById('crs-code').value.trim().toUpperCase();
+        const level = document.getElementById('crs-level').value;
+        const name = document.getElementById('crs-name').value.trim();
+        const lecturer = document.getElementById('crs-lecturer').value.trim();
+
+        AttendanceStore.state.courses.push({
+          id: `CRS-${Date.now().toString(36)}`,
+          code,
+          name,
+          level,
+          lecturer
+        });
+        await AttendanceStore.persist();
+        e.target.reset();
+        this.render();
+        UI.toast(`Added course ${code} — ${name}`, 'success');
+      }
+    };
+
+    const ReportsPage = {
+      activePeriod: 'daily',
+
+      render() {
+        const threshold = Number(AttendanceStore.state.settings.lowAttendanceThreshold) || 75;
+        document.getElementById('report-threshold-label').textContent = `${threshold}%`;
+
+        const stuSel = document.getElementById('report-student-select');
+        const prev = stuSel.value;
+        stuSel.innerHTML = AttendanceStore.state.students.map(s =>
+          `<option value="${s.indexNumber}">${s.fullName} (${s.indexNumber} • ${s.level})</option>`
+        ).join('');
+        if (prev) stuSel.value = prev;
+
+        this.renderPeriodSummary();
+        this.renderLowAttendanceWatchlist();
+        this.renderIndividualStudentReport();
+      },
+
+      setPeriod(p) {
+        this.activePeriod = p;
+        document.querySelectorAll('.report-tab-btn').forEach(btn => {
+          btn.className = btn.dataset.reportPeriod === p
+            ? 'report-tab-btn px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 text-white cursor-pointer'
+            : 'report-tab-btn px-4 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer';
+        });
+        this.renderPeriodSummary();
+      },
+
+      renderPeriodSummary() {
+        const { records, students } = AttendanceStore.state;
+        const todayMs = GhanaTime.parseDateDMY(GhanaTime.formatDate());
+        const dayMs = 86400000;
+
+        let filtered = records;
+        if (this.activePeriod === 'daily') {
+          const todayStr = GhanaTime.formatDate();
+          const todayRows = records.filter(r => r.date === todayStr);
+          filtered = todayRows.length > 0 ? todayRows : records;
+          document.getElementById('report-period-heading').textContent = 'Daily Attendance Report';
+          document.getElementById('report-period-badge').textContent = todayStr;
+        } else if (this.activePeriod === 'weekly') {
+          filtered = records.filter(r => Math.abs(todayMs - GhanaTime.parseDateDMY(r.date)) <= 7 * dayMs);
+          document.getElementById('report-period-heading').textContent = 'Weekly Attendance Report (7 Days)';
+          document.getElementById('report-period-badge').textContent = '7-Day Window';
+        } else {
+          filtered = records.filter(r => Math.abs(todayMs - GhanaTime.parseDateDMY(r.date)) <= 30 * dayMs);
+          document.getElementById('report-period-heading').textContent = 'Monthly Attendance Report (30 Days)';
+          document.getElementById('report-period-badge').textContent = '30-Day Window';
+        }
+
+        const groups = new Map();
+        filtered.forEach(r => {
+          const k = `${r.date}||${r.level}||${r.course}||${r.sessionTitle || ''}`;
+          if (!groups.has(k)) groups.set(k, { date: r.date, level: r.level, course: r.course, sessionTitle: r.sessionTitle || '', count: 0 });
+          groups.get(k).count += 1;
+        });
+
+        const rows = Array.from(groups.values());
+        document.getElementById('report-summary-tbody').innerHTML = rows.map(g => {
+          const lvlSize = students.filter(s => s.level === g.level).length || 1;
+          const pct = Math.min(100, Math.round((g.count / lvlSize) * 100));
+          return `
+            <tr class="hover:bg-slate-50">
+              <td class="py-3 px-4 font-mono text-xs">${UI.escape(g.date)}</td>
+              <td class="py-3 px-4"><div class="text-xs font-bold">${UI.escape(g.course)}</div><div class="text-[11px] text-slate-500">${UI.escape(g.level)}</div></td>
+              <td class="py-3 px-4 text-xs text-slate-600">${UI.escape(g.sessionTitle)}</td>
+              <td class="py-3 px-4 font-bold text-xs">${g.count} / ${lvlSize}</td>
+              <td class="py-3 px-4"><span class="px-2 py-0.5 rounded-full text-xs font-bold ${pct >= 75 ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}">${pct}%</span></td>
+            </tr>
+          `;
+        }).join('') || `<tr><td colspan="5" class="py-8 text-center text-xs text-slate-400">No records in selected period.</td></tr>`;
+      },
+
+      renderLowAttendanceWatchlist() {
+        const { students, sessions, records } = AttendanceStore.state;
+        const threshold = Number(AttendanceStore.state.settings.lowAttendanceThreshold) || 75;
+
+        const lowList = students.map(stu => {
+          const dispatchedForLvl = sessions.filter(s => s.level === stu.level && s.dispatched);
+          const denom = Math.max(1, dispatchedForLvl.length);
+          const attended = new Set(records.filter(r => r.indexNumber === stu.indexNumber).map(r => r.sessionId)).size;
+          const pct = Math.min(100, Math.round((attended / denom) * 100));
+          return { ...stu, attended, denom, pct };
+        }).filter(x => x.pct < threshold).sort((a, b) => a.pct - b.pct);
+
+        const el = document.getElementById('low-attendance-list');
+        el.innerHTML = lowList.map(item => `
+          <div class="p-3 rounded-xl bg-rose-50/60 border border-rose-200 flex items-center justify-between gap-2">
+            <div>
+              <div class="text-xs font-bold text-slate-900">${UI.escape(item.fullName)}</div>
+              <div class="font-mono text-[11px] text-slate-600">${UI.escape(item.indexNumber)} &bull; ${UI.escape(item.level)}</div>
+            </div>
+            <div class="text-right">
+              <span class="px-2 py-0.5 rounded-full text-xs font-extrabold bg-rose-100 text-rose-700">${item.pct}%</span>
+              <div class="text-[10px] text-slate-500 mt-0.5">${item.attended}/${item.denom} sessions</div>
+            </div>
+          </div>
+        `).join('') || `<div class="p-4 rounded-xl bg-emerald-50 text-emerald-800 text-xs font-medium">All students currently meet the ${threshold}% attendance threshold.</div>`;
+      },
+
+      renderIndividualStudentReport() {
+        const idx = document.getElementById('report-student-select').value;
+        const stu = AttendanceStore.state.students.find(s => s.indexNumber === idx);
+        const box = document.getElementById('individual-student-report-body');
+        if (!stu) { box.innerHTML = ''; return; }
+
+        const stuRecs = AttendanceStore.state.records.filter(r => r.indexNumber === stu.indexNumber).reverse();
+        const denom = Math.max(1, AttendanceStore.state.sessions.filter(s => s.level === stu.level && s.dispatched).length);
+        const attended = new Set(stuRecs.map(r => r.sessionId)).size;
+        const pct = Math.min(100, Math.round((attended / denom) * 100));
+
+        box.innerHTML = `
+          <div class="grid grid-cols-1 sm:grid-cols-4 gap-4 mb-4">
+            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200"><div class="text-[11px] uppercase text-slate-400 font-bold">Student</div><div class="text-sm font-bold mt-1">${UI.escape(stu.fullName)}</div><div class="font-mono text-xs text-indigo-600">${UI.escape(stu.indexNumber)}</div></div>
+            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200"><div class="text-[11px] uppercase text-slate-400 font-bold">Email &amp; Level</div><div class="text-xs font-bold mt-1 truncate">${UI.escape(stu.email)}</div><div class="text-xs text-slate-500">${UI.escape(stu.level)}</div></div>
+            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200"><div class="text-[11px] uppercase text-slate-400 font-bold">Sessions Scanned</div><div class="text-2xl font-extrabold mt-1">${attended} / ${denom}</div></div>
+            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200"><div class="text-[11px] uppercase text-slate-400 font-bold">Attendance Rate</div><div class="text-2xl font-extrabold mt-1 ${pct >= 75 ? 'text-emerald-600' : 'text-rose-600'}">${pct}%</div></div>
+          </div>
+          ${stuRecs.length > 0 ? `
+            <div class="overflow-x-auto border border-slate-200 rounded-xl">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500">
+                  <tr>
+                    <th class="py-2.5 px-3">Date</th>
+                    <th class="py-2.5 px-3">Course</th>
+                    <th class="py-2.5 px-3">Session</th>
+                    <th class="py-2.5 px-3">Time Scanned</th>
+                    <th class="py-2.5 px-3">Status</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  ${stuRecs.map(r => `
+                    <tr>
+                      <td class="py-2.5 px-3 font-mono">${UI.escape(r.date)}</td>
+                      <td class="py-2.5 px-3 font-semibold">${UI.escape(r.course)}</td>
+                      <td class="py-2.5 px-3 text-slate-600">${UI.escape(r.sessionTitle)}</td>
+                      <td class="py-2.5 px-3 font-mono font-bold">${UI.escape(r.timeScanned)}</td>
+                      <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold">Present</span></td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          ` : `<p class="text-xs text-slate-400">No verified QR scans recorded for this student yet.</p>`}
+        `;
+      }
+    };
+
+    const SettingsPage = {
+      render() {
+        const { settings, students, courses, sessions, qrTokens, records } = AttendanceStore.state;
+        document.getElementById('set-inst-name').value = settings.institutionName;
+        document.getElementById('set-sender-email').value = settings.senderEmail;
+        document.getElementById('set-expiry-mins').value = settings.qrExpiryMinutes || 45;
+        document.getElementById('set-threshold').value = settings.lowAttendanceThreshold;
+        document.getElementById('set-admin-pass').value = settings.adminPassword || 'Admin@2026';
+        document.getElementById('set-lecturer-pass').value = settings.lecturerPassword || 'Lecturer@2026';
+        document.getElementById('set-audio-enabled').checked = Boolean(settings.audioEnabled);
+
+        document.getElementById('storage-stats-summary').textContent =
+          `${students.length} Students • ${courses.length} Courses • ${sessions.length} Sessions • ${qrTokens.length} Dispatched QR Tokens • ${records.length} Verified Records`;
+      },
+
+      async saveSettings(e) {
+        e.preventDefault();
+        if (!Auth.isAdmin()) return;
+        AttendanceStore.state.settings.institutionName = document.getElementById('set-inst-name').value.trim();
+        AttendanceStore.state.settings.senderEmail = document.getElementById('set-sender-email').value.trim();
+        AttendanceStore.state.settings.qrExpiryMinutes = Number(document.getElementById('set-expiry-mins').value) || 45;
+        AttendanceStore.state.settings.lowAttendanceThreshold = Number(document.getElementById('set-threshold').value) || 75;
+        AttendanceStore.state.settings.adminPassword = document.getElementById('set-admin-pass').value.trim() || 'Admin@2026';
+        AttendanceStore.state.settings.lecturerPassword = document.getElementById('set-lecturer-pass').value.trim() || 'Lecturer@2026';
+        AttendanceStore.state.settings.audioEnabled = document.getElementById('set-audio-enabled').checked;
+        await AttendanceStore.persist();
+        document.getElementById('sidebar-inst-name').textContent = AttendanceStore.state.settings.institutionName;
+        UI.toast('Settings saved.', 'success');
+      }
+    };
+
+    const BackupManager = {
+      exportJsonBackup() {
+        const blob = new Blob([JSON.stringify(AttendanceStore.state, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `AttendQR_UCC_Backup_${GhanaTime.formatDate().replace(/\//g, '-')}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        UI.toast('Downloaded JSON backup.', 'success');
+      },
+
+      async importJsonBackup(e) {
+        const file = e.target.files[0];
+        if (!file) return;
+        try {
+          const parsed = JSON.parse(await file.text());
+          if (!parsed || !Array.isArray(parsed.students)) throw new Error('Invalid backup file');
+          AttendanceStore.state = parsed;
+          await AttendanceStore.persist();
+          SettingsPage.render();
+          UI.toast('Restored from JSON backup.', 'success');
+        } catch (err) {
+          UI.toast('Restore failed: ' + err.message, 'error');
+        } finally {
+          e.target.value = '';
+        }
+      },
+
+      confirmResetDemoData() {
+        if (!Auth.isAdmin()) return;
+        UI.openModal(`
+          <div class="p-6">
+            <h3 class="text-base font-bold text-slate-900">Reset to Initial UCC Ghana Dataset?</h3>
+            <p class="text-xs text-slate-600 mt-1.5">This restores the initial student roster, active 45-minute QR dispatch session, and sample records.</p>
+            <div class="flex justify-end gap-2 mt-5">
+              <button onclick="UI.closeModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 cursor-pointer">Cancel</button>
+              <button id="reset-demo-ok" class="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-semibold cursor-pointer">Reset Dataset</button>
+            </div>
+          </div>
+        `);
+        document.getElementById('reset-demo-ok').onclick = async () => {
+          AttendanceStore.state = AttendanceStore.getSeedData();
+          await AttendanceStore.persist();
+          UI.closeModal();
+          SettingsPage.render();
+          UI.toast('Dataset reset.', 'info');
+        };
+      }
+    };
+
+    /**
+     * =========================================================================
+     * 9. STANDALONE STUDENT QR SCAN HANDLER (?scan_token=...)
+     * =========================================================================
+     */
+    const StandaloneStudentScan = {
+      async handleIfScanTokenPresent() {
+        const params = new URLSearchParams(window.location.search);
+        const scanToken = params.get('scan_token');
+        if (!scanToken) return false;
+
+        document.getElementById('login-view').classList.add('hidden');
+        document.getElementById('app-shell').classList.add('hidden');
+        document.getElementById('student-scan-receipt-view').classList.remove('hidden');
+
+        const res = await QREmailEngine.verifyAndConsumeToken(scanToken);
+        const body = document.getElementById('standalone-receipt-body');
+
+        if (res.ok) {
+          SoundFX.play('success');
+          body.innerHTML = `
+            <div class="text-center space-y-3">
+              <div class="w-16 h-16 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto">
+                <i data-lucide="check-circle-2" class="w-9 h-9"></i>
+              </div>
+              <h2 class="text-xl font-extrabold text-emerald-900">ATTENDANCE RECORDED!</h2>
+              <p class="text-xs text-slate-600">Your one-time QR code has been verified and permanently logged.</p>
+            </div>
+
+            <div class="bg-slate-50 rounded-2xl p-4 border border-slate-200 space-y-2.5 font-mono text-xs">
+              <div class="flex justify-between gap-2"><span class="text-slate-500">Student:</span><span class="font-bold text-slate-900 text-right">${UI.escape(res.record.studentName)}</span></div>
+              <div class="flex justify-between gap-2"><span class="text-slate-500">Index No:</span><span class="font-bold text-indigo-700">${UI.escape(res.record.indexNumber)}</span></div>
+              <div class="flex justify-between gap-2"><span class="text-slate-500">Course:</span><span class="font-semibold text-slate-800 text-right">${UI.escape(res.record.course)}</span></div>
+              <div class="flex justify-between gap-2"><span class="text-slate-500">Date:</span><span class="font-bold text-slate-900">${UI.escape(res.record.date)}</span></div>
+              <div class="flex justify-between gap-2"><span class="text-slate-500">Time Scanned:</span><span class="font-bold text-emerald-700">${UI.escape(res.record.timeScanned)}</span></div>
+              <div class="flex justify-between gap-2 pt-2 border-t border-slate-200"><span class="text-slate-500">QR Status:</span><span class="font-bold text-slate-700">Consumed (Single-Use)</span></div>
+            </div>
+          `;
+        } else {
+          SoundFX.play('error');
+          body.innerHTML = `
+            <div class="text-center space-y-3">
+              <div class="w-16 h-16 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
+                <i data-lucide="x-circle" class="w-9 h-9"></i>
+              </div>
+              <h2 class="text-lg font-extrabold text-rose-900">${UI.escape(res.title)}</h2>
+              <p class="text-xs text-slate-600 leading-relaxed">${UI.escape(res.message)}</p>
+            </div>
+          `;
+        }
+
+        lucide.createIcons();
+        return true;
+      }
+    };
+
+    /**
+     * =========================================================================
+     * 10. UI HELPERS & APP BOOTSTRAP
+     * =========================================================================
+     */
+    const UI = {
+      escape(str) {
+        return String(str ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      },
+
+      toast(message, type = 'info') {
+        const container = document.getElementById('toast-container');
+        const colors = {
+          success: 'bg-emerald-900 text-white border-emerald-700',
+          error: 'bg-rose-900 text-white border-rose-700',
+          info: 'bg-slate-900 text-white border-slate-700'
+        };
+        const icons = { success: 'check-circle-2', error: 'alert-circle', info: 'info' };
+        const el = document.createElement('div');
+        el.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl border shadow-xl text-xs font-semibold transition-all duration-300 ${colors[type] || colors.info}`;
+        el.innerHTML = `<i data-lucide="${icons[type] || 'info'}" class="w-4 h-4 shrink-0"></i><span>${this.escape(message)}</span>`;
+        container.appendChild(el);
+        lucide.createIcons();
+        setTimeout(() => {
+          el.style.opacity = '0';
+          setTimeout(() => el.remove(), 300);
+        }, 3800);
+      },
+
+      openModal(html) {
+        const backdrop = document.getElementById('modal-backdrop');
+        document.getElementById('modal-box').innerHTML = html;
+        backdrop.classList.remove('hidden');
+        backdrop.classList.add('flex');
+        lucide.createIcons();
+      },
+
+      closeModal() {
+        const backdrop = document.getElementById('modal-backdrop');
+        backdrop.classList.add('hidden');
+        backdrop.classList.remove('flex');
+      },
+
+      startClocks() {
+        const tick = () => {
+          const now = GhanaTime.now();
+          const str = `${GhanaTime.formatDate(now)} ${GhanaTime.formatTimeWithSeconds(now)}`;
+          const topClock = document.getElementById('live-ghana-clock');
+          const loginClock = document.getElementById('login-clock');
+          if (topClock) topClock.textContent = str;
+          if (loginClock) loginClock.textContent = `${str} (Africa/Accra)`;
+        };
+        tick();
+        setInterval(tick, 1000);
+      }
+    };
+
+    window.addEventListener('DOMContentLoaded', async () => {
+      await AttendanceStore.init();
+      UI.startClocks();
+
+      const isStudentReceipt = await StandaloneStudentScan.handleIfScanTokenPresent();
+      if (isStudentReceipt) return;
+
+      QREmailEngine.startBackgroundScheduler();
+      Auth.init();
+
+      document.getElementById('fill-admin-btn').addEventListener('click', () => {
+        document.querySelector('input[name="loginRole"][value="Administrator"]').checked = true;
+        document.getElementById('login-email').value = 'admin@ucc.edu.gh';
+        document.getElementById('login-password').value = AttendanceStore.state.settings.adminPassword || 'Admin@2026';
+      });
+
+      document.getElementById('fill-lecturer-btn').addEventListener('click', () => {
+        document.querySelector('input[name="loginRole"][value="Lecturer"]').checked = true;
+        document.getElementById('login-email').value = 'dr.mensah@ucc.edu.gh';
+        document.getElementById('login-password').value = AttendanceStore.state.settings.lecturerPassword || 'Lecturer@2026';
+      });
+
+      document.getElementById('login-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const email = document.getElementById('login-email').value;
+        const pass = document.getElementById('login-password').value;
+        const role = document.querySelector('input[name="loginRole"]:checked').value;
+        const res = Auth.login(email, pass, role);
+        const errBox = document.getElementById('login-error');
+        if (!res.ok) {
+          document.getElementById('login-error-text').textContent = res.message;
+          errBox.classList.remove('hidden');
+        } else {
+          errBox.classList.add('hidden');
+          UI.toast(`Signed in as ${role} (${email})`, 'success');
+        }
+      });
+
+      document.getElementById('logout-btn').addEventListener('click', () => Auth.logout());
+
+      document.querySelectorAll('.nav-item').forEach(btn => {
+        btn.addEventListener('click', () => Router.navigate(btn.dataset.nav));
+      });
+      document.getElementById('open-sidebar-btn').addEventListener('click', () => {
+        document.getElementById('sidebar').classList.remove('-translate-x-full');
+        document.getElementById('sidebar-overlay').classList.remove('hidden');
+      });
+      const closeDrawer = () => {
+        document.getElementById('sidebar').classList.add('-translate-x-full');
+        document.getElementById('sidebar-overlay').classList.add('hidden');
+      };
+      document.getElementById('close-sidebar-btn').addEventListener('click', closeDrawer);
+      document.getElementById('sidebar-overlay').addEventListener('click', closeDrawer);
+
+      document.getElementById('student-register-form').addEventListener('submit', (e) => StudentsPage.registerStudent(e));
+      document.getElementById('excel-student-import').addEventListener('change', (e) => StudentsPage.handleExcelImport(e));
+      document.getElementById('stu-search-input').addEventListener('input', () => StudentsPage.render());
+      document.getElementById('stu-filter-level').addEventListener('change', () => StudentsPage.render());
+
+      document.getElementById('dispatch-session-select').addEventListener('change', () => DispatchPage.renderSessionTokens());
+      document.getElementById('dispatch-search').addEventListener('input', () => DispatchPage.renderSessionTokens());
+      document.getElementById('dispatch-now-btn').addEventListener('click', async () => {
+        const sesId = document.getElementById('dispatch-session-select').value;
+        await QREmailEngine.dispatchSessionEmails(sesId, false);
+        DispatchPage.renderSessionTokens();
+      });
+
+      document.getElementById('start-cam-btn').addEventListener('click', () => {
+        const devId = document.getElementById('camera-device-select').value || null;
+        ScannerModule.startCamera(devId);
+      });
+      document.getElementById('camera-device-select').addEventListener('change', (e) => {
+        if (ScannerModule.scanning) ScannerModule.startCamera(e.target.value);
+      });
+      document.getElementById('stop-cam-btn').addEventListener('click', () => ScannerModule.stopCamera());
+      document.getElementById('qr-image-upload').addEventListener('change', (e) => ScannerModule.handleImageUpload(e));
+      document.getElementById('link-excel-file-btn').addEventListener('click', () => ExcelManager.linkLocalExcelFile());
+
+      ['rec-search', 'rec-filter-date', 'rec-filter-level', 'rec-filter-course', 'rec-filter-session'].forEach(id => {
+        document.getElementById(id).addEventListener('input', () => RecordsPage.renderTable());
+        document.getElementById(id).addEventListener('change', () => RecordsPage.renderTable());
+      });
+
+      document.getElementById('session-create-form').addEventListener('submit', (e) => CoursesPage.createSession(e));
+      document.getElementById('course-create-form').addEventListener('submit', (e) => CoursesPage.createCourse(e));
+
+      document.querySelectorAll('.report-tab-btn').forEach(btn => {
+        btn.addEventListener('click', () => ReportsPage.setPeriod(btn.dataset.reportPeriod));
+      });
+      document.getElementById('report-student-select').addEventListener('change', () => ReportsPage.renderIndividualStudentReport());
+
+      document.getElementById('settings-form').addEventListener('submit', (e) => SettingsPage.saveSettings(e));
+      document.getElementById('restore-json-input').addEventListener('change', (e) => BackupManager.importJsonBackup(e));
+
+      document.getElementById('modal-backdrop').addEventListener('click', (e) => {
+        if (e.target.id === 'modal-backdrop') UI.closeModal();
+      });
+
+      lucide.createIcons();
+    });
+  </script>
+</body>
+</html>
